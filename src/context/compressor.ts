@@ -188,7 +188,7 @@ export async function summarize(
   try {
     const { text: summary } = await generateText({
       model,
-      system: COMPRESS_PROMPT,
+      instructions: COMPRESS_PROMPT,
       prompt: userPrompt,
     });
 

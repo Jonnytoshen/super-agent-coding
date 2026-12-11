@@ -51,7 +51,7 @@ export async function agentLoop(
     let fullText = '';
     let shouldBreak = false;
     let lastToolCall: { name: string; input: unknown } | null = null;
-    let stepResponse: Awaited<ReturnType<typeof streamText>['response']>;
+    let finalStep: Awaited<ReturnType<typeof streamText>['finalStep']>;
     let stepUsage: Awaited<ReturnType<typeof streamText>['usage']>;
 
     const handleTextDelta = (text: string) => {
@@ -92,7 +92,7 @@ export async function agentLoop(
       try {
         const result = streamText({
           model,
-          system,
+          instructions: system,
           tools: registry.toAISDKFormat(),
           messages,
           maxRetries: 0, // 第二层防护启用，先禁用模型重试，让我们专注测试第一层的循环检测
@@ -105,17 +105,20 @@ export async function agentLoop(
         });
 
         /**
-         * `fullStream` 包含完整的事件流，每个事件都有 `type` 字段:
+         * `stream` 包含完整的事件流，每个事件都有 `type` 字段:
          *
          * - text-delta：文本片段（跟 textStream 一样）
          * - tool-call：模型决定调用某个工具，包含工具名和参数
          * - tool-result：工具执行完毕，包含返回值
-         * - step-start / step-finish：每一步的开始和结束
+         * - start-step / finish-step：每一步的开始和结束
          * - finish：所有步骤都完成了
+         *
+         * AI SDK 7 还新增了 `tool-approval-request`、`steering-message`、`ping`
+         * 等事件类型，本项目没有启用对应能力，所以在下面的 switch 里直接忽略。
          *
          * 在 `for await` 里通过 `switch(part.type)` 来分别处理每种事件。
          */
-        for await (const part of result.fullStream) {
+        for await (const part of result.stream) {
           switch (part.type) {
             case 'text-delta':
               handleTextDelta(part.text);
@@ -129,7 +132,7 @@ export async function agentLoop(
           }
         }
 
-        stepResponse = await result.response;
+        finalStep = await result.finalStep;
         stepUsage = await result.usage;
         break; // 成功拿到结果，跳出重试循环
       } catch (error) {
@@ -154,7 +157,7 @@ export async function agentLoop(
     }
 
     // 把这一轮的对话结果合并到消息列表里，让模型在下一轮能看到上下文
-    messages.push(...stepResponse.messages);
+    messages.push(...finalStep.response.messages);
 
     // Token 预算追踪：budget 由调用方持有，跨轮持续累计
     const inp = stepUsage.inputTokens ?? 0;
