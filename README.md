@@ -57,7 +57,7 @@ Step-by-step hands-on training in AI agent development.
 
 ### 1) 环境要求
 
-- Node.js 20+
+- Node.js 22+
 - pnpm 10+
 
 ### 2) 安装依赖

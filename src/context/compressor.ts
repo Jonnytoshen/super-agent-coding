@@ -1,4 +1,4 @@
-import type { LanguageModelV3 } from '@ai-sdk/provider';
+import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { generateText, type ToolResultPart, type ModelMessage } from 'ai';
 import { textToolResultOutput, toolResultOutputToText } from './tool-result-output';
 import { CONTEXT_WINDOW, estimateMessageTokens } from './defense';
@@ -129,7 +129,7 @@ export interface SummarizationResult {
  * @returns A promise that resolves to a CompactionResult containing the summarized messages.
  */
 export async function summarize(
-  model: LanguageModelV3,
+  model: LanguageModelV4,
   messages: ModelMessage[],
   existingSummary?: string,
 ): Promise<SummarizationResult> {
@@ -213,7 +213,7 @@ export async function summarize(
 }
 
 interface CompactionConfig {
-  model: LanguageModelV3;
+  model: LanguageModelV4;
   existingSummary?: string;
   threshold?: number;
 }

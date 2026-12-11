@@ -1,6 +1,6 @@
 import { streamText } from 'ai';
 import type { ModelMessage } from 'ai';
-import type { LanguageModelV3 } from '@ai-sdk/provider';
+import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { detect, recordCall, recordResult, resetHistory } from './loop-detection';
 import { calculateDelay, isRetryable, sleep } from './retry';
 import type { ToolRegistry } from './tools';
@@ -32,7 +32,7 @@ const TOKEN_BUDGET = 50000;
  * 3. Token 预算——累计追踪 token 消耗，超预算自动停止
  */
 export async function agentLoop(
-  model: LanguageModelV3,
+  model: LanguageModelV4,
   registry: ToolRegistry,
   messages: ModelMessage[],
   system: string,
