@@ -10,6 +10,9 @@
   ],
   "author": "",
   "license": "ISC",
+  "engines": {
+    "node": ">=22"
+  },
   "packageManager": "pnpm@10.12.1",
   "type": "module",
   "scripts": {
@@ -34,9 +37,9 @@
     }
   },
   "dependencies": {
-    "@ai-sdk/openai": "^3.0.63",
-    "@ai-sdk/provider": "^3.0.10",
-    "ai": "^6.0.182",
+    "@ai-sdk/openai": "^4.0.133",
+    "@ai-sdk/provider": "^4.0.40",
+    "ai": "^7.1.4",
     "cli-table3": "^0.6.5",
     "dotenv": "^17.4.2",
     "fast-glob": "^3.3.3",

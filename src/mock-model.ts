@@ -9,9 +9,9 @@
  * 同时保留 v0.4.1 的"测试编辑/搜索/glob/bash/重试"等内置 demo。
  */
 import type {
-  LanguageModelV3,
-  LanguageModelV3Prompt,
-  LanguageModelV3StreamPart,
+  LanguageModelV4,
+  LanguageModelV4Prompt,
+  LanguageModelV4StreamPart,
 } from '@ai-sdk/provider';
 
 let retryTestCount = 0;
@@ -29,7 +29,7 @@ interface ToolCallIntent {
   args: Record<string, unknown>;
 }
 
-function extractUserText(prompt: LanguageModelV3Prompt): string {
+function extractUserText(prompt: LanguageModelV4Prompt): string {
   const userMsgs = prompt.filter((m) => m.role === 'user');
   const last = userMsgs[userMsgs.length - 1];
 
@@ -41,7 +41,7 @@ function extractUserText(prompt: LanguageModelV3Prompt): string {
     .toLowerCase();
 }
 
-function hasToolResults(prompt: LanguageModelV3Prompt): boolean {
+function hasToolResults(prompt: LanguageModelV4Prompt): boolean {
   for (let i = prompt.length - 1; i >= 0; i--) {
     if (prompt[i].role === 'tool') return true;
     if (prompt[i].role === 'user') return false;
@@ -49,7 +49,7 @@ function hasToolResults(prompt: LanguageModelV3Prompt): boolean {
   return false;
 }
 
-function lastToolResults(prompt: LanguageModelV3Prompt): { toolName: string; output: string }[] {
+function lastToolResults(prompt: LanguageModelV4Prompt): { toolName: string; output: string }[] {
   const out: Array<{ toolName: string; output: string }> = [];
 
   for (let i = prompt.length - 1; i >= 0; i--) {
@@ -334,7 +334,7 @@ function detectParallelIntent(text: string): ToolCallIntent[] | null {
 }
 
 // 这个函数保留之前版本里对单个工具调用的检测逻辑，供 doGenerate 和 doStream 共用。
-function detectLegacyToolIntent(prompt: LanguageModelV3Prompt): ToolCallIntent | null {
+function detectLegacyToolIntent(prompt: LanguageModelV4Prompt): ToolCallIntent | null {
   const text = extractUserText(prompt);
 
   if (text.includes('测试死循环') || text.includes('test dead loop')) {
@@ -424,7 +424,7 @@ function detectLegacyToolIntent(prompt: LanguageModelV3Prompt): ToolCallIntent |
  * 这个函数负责从 prompt 中提取用户的文本输入，并根据一些关键词来判断用户是否在表达对某个工具的调用意图。
  * 如果检测到特定的关键词组合，就返回一个对应的 ToolCallIntent 对象，告诉系统应该调用哪个工具以及传入什么参数。
  */
-function pickIntents(prompt: LanguageModelV3Prompt): ToolCallIntent[] | null {
+function pickIntents(prompt: LanguageModelV4Prompt): ToolCallIntent[] | null {
   if (hasToolResults(prompt)) return null;
   const text = extractUserText(prompt);
   const scenario = detectDemoScenario(text);
@@ -438,7 +438,7 @@ function pickIntents(prompt: LanguageModelV3Prompt): ToolCallIntent[] | null {
   return legacy ? [legacy] : null;
 }
 
-function pickTextResponse(prompt: LanguageModelV3Prompt): string {
+function pickTextResponse(prompt: LanguageModelV4Prompt): string {
   if (!hasToolResults(prompt)) return TEXT_RESPONSES.default;
 
   const text = extractUserText(prompt);
@@ -480,7 +480,7 @@ const USAGE = {
  * @param chunks 要输出的流片段数组
  * @param delayMs 每个片段之间的延迟，单位毫秒
  */
-function createDelayedStream(chunks: LanguageModelV3StreamPart[], delayMs = 30): ReadableStream {
+function createDelayedStream(chunks: LanguageModelV4StreamPart[], delayMs = 30): ReadableStream {
   return new ReadableStream({
     start(controller) {
       let i = 0;
@@ -497,8 +497,8 @@ function createDelayedStream(chunks: LanguageModelV3StreamPart[], delayMs = 30):
   });
 }
 
-function makeToolCallChunks(intents: ToolCallIntent[]): LanguageModelV3StreamPart[] {
-  const chunks: LanguageModelV3StreamPart[] = [];
+function makeToolCallChunks(intents: ToolCallIntent[]): LanguageModelV4StreamPart[] {
+  const chunks: LanguageModelV4StreamPart[] = [];
   for (const intent of intents) {
     const callId = `call-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const argsJson = JSON.stringify(intent.args);
@@ -520,9 +520,9 @@ function makeToolCallChunks(intents: ToolCallIntent[]): LanguageModelV3StreamPar
 /**
  * 创建一个模拟模型实例，支持工具调用和死循环测试。
  */
-export function createMockModel(): LanguageModelV3 {
+export function createMockModel(): LanguageModelV4 {
   return {
-    specificationVersion: 'v3',
+    specificationVersion: 'v4',
     provider: 'mock',
     modelId: 'mock-model-v0.4.0',
     get supportedUrls() {
@@ -578,13 +578,13 @@ export function createMockModel(): LanguageModelV3 {
         retryTestCount = 0;
         const reply = '重试成功！';
         const id = 'text-1';
-        const chunks: LanguageModelV3StreamPart[] = [
+        const chunks: LanguageModelV4StreamPart[] = [
           { type: 'text-start', id },
           ...reply
             .split('')
             .map(
               (char: string) =>
-                ({ type: 'text-delta', id, delta: char }) satisfies LanguageModelV3StreamPart,
+                ({ type: 'text-delta', id, delta: char }) satisfies LanguageModelV4StreamPart,
             ),
           { type: 'text-end', id },
           {
@@ -603,13 +603,13 @@ export function createMockModel(): LanguageModelV3 {
 
       const replyText = pickTextResponse(prompt);
       const id = 'text-1';
-      const chunks: LanguageModelV3StreamPart[] = [
+      const chunks: LanguageModelV4StreamPart[] = [
         { type: 'text-start', id },
         ...replyText
           .split('')
           .map(
             (char: string) =>
-              ({ type: 'text-delta', id, delta: char }) satisfies LanguageModelV3StreamPart,
+              ({ type: 'text-delta', id, delta: char }) satisfies LanguageModelV4StreamPart,
           ),
         { type: 'text-end', id },
         {
