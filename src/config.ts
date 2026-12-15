@@ -3,6 +3,9 @@ import 'dotenv/config';
 // DASH SCOPE API KEY
 export const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY || '';
 
+// DEEPSEEK API KEY
+export const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || '';
+
 // TAVILY API KEY
 export const TAVILY_API_KEY = process.env.TAVILY_API_KEY;
 

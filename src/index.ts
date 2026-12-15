@@ -3,11 +3,11 @@ import type { ModelMessage } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import CliTable3 from 'cli-table3';
 import ora from 'ora';
-import { DASHSCOPE_API_KEY, GITHUB_PERSONAL_ACCESS_TOKEN } from './config';
+import { DEEPSEEK_API_KEY, GITHUB_PERSONAL_ACCESS_TOKEN } from './config';
 import { MCPClient, ToolRegistry, tools } from './tools';
 import { agentLoop } from './agent-loop';
 import { VERSION } from './version';
-import { createMockModel } from './mock-model';
+import { createMockModel, setCacheEnabled } from './mock-model';
 import { ToolSearch } from './tools/ToolSearch';
 import { SessionStore } from './session/store';
 import {
@@ -21,15 +21,17 @@ import {
 import { textToolResultOutput } from './context/tool-result-output';
 import { applyCompaction } from './context/compressor';
 import { applyDefense, estimateMessageTokens, TokenTracker } from './context/defense';
+import { buildContextSnapshot, renderContextView, renderUsageView } from './context/view';
+import { UsageTracker } from './usage/tracker';
 
 // 创建 OpenAI 实例
-const qwen = createOpenAI({
-  baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-  apiKey: DASHSCOPE_API_KEY,
+const deepseek = createOpenAI({
+  baseURL: 'https://api.deepseek.com',
+  apiKey: DEEPSEEK_API_KEY,
 });
 
 // 创建聊天模型实例
-const model = DASHSCOPE_API_KEY ? qwen.chat('qwen-plus-latest') : createMockModel();
+const model = DEEPSEEK_API_KEY ? deepseek.chat('deepseek-flash') : createMockModel();
 
 // 注册工具
 const registry = new ToolRegistry();
@@ -256,7 +258,8 @@ async function main() {
   const sessionId = 'default';
   const store = new SessionStore(sessionId);
   const timestamps = new Map<number, number>();
-  const tracker = new TokenTracker();
+  const tokenTracker = new TokenTracker();
+  const usageTracker = new UsageTracker('.usage/today.jsonl');
 
   let summary = '';
   let messages: ModelMessage[] = [];
@@ -267,7 +270,7 @@ async function main() {
   } else if (process.argv.includes('--inject-fake-history')) {
     // Inject fake history with varied ages
     injectFakeHistory(messages, timestamps);
-    tracker.addMessages(messages);
+    tokenTracker.addMessages(messages);
     console.log(`\n[Session] 新会话（已注入 ${messages.length} 条模拟历史，时间跨度 12 分钟）`);
   } else {
     console.log(`\n[Session] 新会话`);
@@ -275,7 +278,7 @@ async function main() {
 
   // Apply defense to messages (truncate tool results, prune old messages, estimate tokens)
   const defense = applyDefense(messages, timestamps);
-  tracker.replaceMessages(messages, defense.messages);
+  tokenTracker.replaceMessages(messages, defense.messages);
   messages = defense.messages;
 
   // Apply compaction to messages (microcompact, summarize) before bootstrapping the agent loop
@@ -347,7 +350,7 @@ async function main() {
         });
         timestamps.set(userIdx + 3, now - age);
       }
-      tracker.addMessages(messages.slice(beforeLen));
+      tokenTracker.addMessages(messages.slice(beforeLen));
       const tokens = estimateMessageTokens(messages);
       console.log(`[模拟完成] ${messages.length} 条消息, ~${tokens} tokens\n`);
       return true;
@@ -355,25 +358,68 @@ async function main() {
 
     if (cmd === '执行防线' || cmd === 'defend') {
       const defensed = applyDefense(messages, timestamps);
-      tracker.replaceMessages(messages, defensed.messages);
+      tokenTracker.replaceMessages(messages, defensed.messages);
       messages = defensed.messages;
       return true;
     }
 
     if (cmd === '压缩上下文' || cmd === 'compact') {
       const compacted = await applyCompaction(messages, { model, existingSummary: summary });
-      tracker.replaceMessages(messages, compacted.messages);
+      tokenTracker.replaceMessages(messages, compacted.messages);
       messages = compacted.messages;
       summary = compacted.summary;
       return true;
     }
 
     if (cmd === '查看状态' || cmd === 'status') {
-      const status = tracker.status;
+      const status = tokenTracker.status;
       const toolMsgs = messages.filter((m) => m.role === 'tool').length;
       console.log(
         `\n[状态] ${messages.length} 条消息 (${toolMsgs} 条工具结果), ~${status.tokens} tokens (${status.percent}%)\n`,
       );
+      return true;
+    }
+
+    // /context: 终端可视化的 context 占用，参考 Claude Code 的 /context
+    if (cmd === '/context' || cmd === 'context') {
+      const snapshot = buildContextSnapshot({
+        modelName: process.env.DASHSCOPE_API_KEY ? 'Qwen Plus' : 'Mock Model (开发用)',
+        modelId: process.env.DASHSCOPE_API_KEY ? 'qwen3-6-plus' : 'mock-model',
+        windowTokens: 1_000_000,
+        systemPromptChars: SYSTEM.length,
+        toolDescriptionChars: registry
+          .getActiveTools()
+          .reduce(
+            (a, t) =>
+              a +
+              t.name.length +
+              (t.description?.length || 0) +
+              JSON.stringify(t.parameters || {}).length,
+            0,
+          ),
+        memoryChars: 0,
+        skillsChars: 0,
+        messages,
+      });
+      console.log(renderContextView(snapshot));
+      return true;
+    }
+
+    if (cmd === '/usage' || cmd === 'usage') {
+      console.log(renderUsageView(usageTracker));
+      return true;
+    }
+
+    if (cmd === '/cache off' || cmd === 'cache off') {
+      setCacheEnabled(false);
+      console.log(
+        '\n  \x1b[38;5;220m⚠ 已关闭 cache 模拟\x1b[0m  接下来每次请求都按 cache miss 计算\n',
+      );
+      return true;
+    }
+    if (cmd === '/cache on' || cmd === 'cache on') {
+      setCacheEnabled(true);
+      console.log('\n  \x1b[38;5;36m✓ 已开启 cache 模拟\x1b[0m\n');
       return true;
     }
 
@@ -402,20 +448,20 @@ async function main() {
       // 将用户输入添加到消息列表中
       const userMsg: ModelMessage = { role: 'user', content: trimmed };
       messages.push(userMsg);
-      tracker.addMessage(userMsg);
+      tokenTracker.addMessage(userMsg);
       timestamps.set(messages.length - 1, Date.now());
       store.append(userMsg);
 
       // Apply defense to messages (truncate tool results, prune old messages, estimate tokens) before
       // every model turn
       const turnDefense = applyDefense(messages, timestamps);
-      tracker.replaceMessages(messages, turnDefense.messages);
+      tokenTracker.replaceMessages(messages, turnDefense.messages);
       messages = turnDefense.messages;
 
       const beforeLen = messages.length;
 
       // 进入 Agent 循环
-      await agentLoop(model, registry, messages, SYSTEM);
+      await agentLoop(model, registry, messages, SYSTEM, usageTracker);
 
       // 持久化本轮新增的消息（agent loop 会往 messages 里 push assistant/tool 消息）
       const newMessages = messages.slice(beforeLen);
@@ -425,14 +471,14 @@ async function main() {
       }
       store.appendAll(newMessages);
 
-      const status = tracker.status;
+      const status = tokenTracker.status;
       console.log(
         `\n[Token Tracker] 当前 token 估算: ${status.tokens} (~${status.percent}% of context window)`,
       );
 
       // Check if compaction needed after each turn
       const compacted = await applyCompaction(messages, { model, existingSummary: summary });
-      tracker.replaceMessages(messages, compacted.messages);
+      tokenTracker.replaceMessages(messages, compacted.messages);
       messages = compacted.messages;
       summary = compacted.summary;
 
@@ -441,12 +487,35 @@ async function main() {
     });
   }
 
-  console.log(`\nSuper Agent v${VERSION} — Context Defense (type "exit" to quit)`);
+  console.log(`Super Agent v${VERSION} — Cache & Cost (type "exit" to quit)`);
   console.log('快捷命令：');
-  console.log('  模拟长对话 / sim    — 注入 20 条模拟历史（含大工具结果）');
-  console.log('  执行防线 / defend   — 执行三层防线，查看截断和修剪效果');
-  console.log('  压缩上下文 / compact — 执行上下文压缩，生成摘要');
-  console.log('  查看状态 / status   — 查看当前消息数和 token 估算\n');
+  console.log('  /context    — 终端里看 context 占用矩阵（参考 Claude Code）');
+  console.log('  /usage      — 累计 token 用量、cache 命中率、节省金额');
+  console.log('  /cache off  — 关闭 cache 模拟，对比开 vs 关的成本差');
+  console.log('  /cache on   — 重新开启 cache 模拟');
+  console.log('  status      — 当前消息数和 token 估算');
+
+  // 启动时直接秀一次 /context，让用户立刻看到初始上下文构成
+  const startupSnapshot = buildContextSnapshot({
+    modelName: process.env.DASHSCOPE_API_KEY ? 'Qwen Plus' : 'Mock Model (开发用)',
+    modelId: process.env.DASHSCOPE_API_KEY ? 'qwen3-6-plus' : 'mock-model',
+    windowTokens: 1_000_000,
+    systemPromptChars: SYSTEM.length,
+    toolDescriptionChars: registry
+      .getActiveTools()
+      .reduce(
+        (a, t) =>
+          a +
+          t.name.length +
+          (t.description?.length || 0) +
+          JSON.stringify(t.parameters || {}).length,
+        0,
+      ),
+    memoryChars: 0,
+    skillsChars: 0,
+    messages,
+  });
+  console.log(renderContextView(startupSnapshot));
 
   ask();
 }
