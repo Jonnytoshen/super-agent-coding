@@ -383,8 +383,8 @@ async function main() {
     // /context: 终端可视化的 context 占用，参考 Claude Code 的 /context
     if (cmd === '/context' || cmd === 'context') {
       const snapshot = buildContextSnapshot({
-        modelName: process.env.DASHSCOPE_API_KEY ? 'Qwen Plus' : 'Mock Model (开发用)',
-        modelId: process.env.DASHSCOPE_API_KEY ? 'qwen3-6-plus' : 'mock-model',
+        modelName: DEEPSEEK_API_KEY ? 'DeepSeek Flash' : 'Mock Model (开发用)',
+        modelId: DEEPSEEK_API_KEY ? 'deepseek-flash' : 'mock-model',
         windowTokens: 1_000_000,
         systemPromptChars: SYSTEM.length,
         toolDescriptionChars: registry
@@ -497,8 +497,8 @@ async function main() {
 
   // 启动时直接秀一次 /context，让用户立刻看到初始上下文构成
   const startupSnapshot = buildContextSnapshot({
-    modelName: process.env.DASHSCOPE_API_KEY ? 'Qwen Plus' : 'Mock Model (开发用)',
-    modelId: process.env.DASHSCOPE_API_KEY ? 'qwen3-6-plus' : 'mock-model',
+    modelName: DEEPSEEK_API_KEY ? 'DeepSeek Flash' : 'Mock Model (开发用)',
+    modelId: DEEPSEEK_API_KEY ? 'deepseek-flash' : 'mock-model',
     windowTokens: 1_000_000,
     systemPromptChars: SYSTEM.length,
     toolDescriptionChars: registry

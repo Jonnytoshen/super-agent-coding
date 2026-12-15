@@ -72,7 +72,7 @@ pnpm install
 cp .env.example .env
 ```
 
-- `DASHSCOPE_API_KEY`：配置后使用 Qwen 模型；不配置时自动回退到 `src/mock-model.ts`
+- `DEEPSEEK_API_KEY`：配置后使用 DeepSeek 模型；不配置时自动回退到 `src/mock-model.ts`
 - `TAVILY_API_KEY`：启用 Tavily 搜索，`web_search` 会优先使用它
 - `SERPER_API_KEY`：如果没有 Tavily，也可以配置 Serper 作为 `web_search` 的后备搜索源
 - `GITHUB_PERSONAL_ACCESS_TOKEN`：配置后会在启动时通过 `npx -y @modelcontextprotocol/server-github` 连接 GitHub MCP Server
