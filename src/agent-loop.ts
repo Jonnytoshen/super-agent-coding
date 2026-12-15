@@ -1,9 +1,10 @@
 import { streamText } from 'ai';
-import type { ModelMessage } from 'ai';
+import type { LanguageModelUsage, ModelMessage } from 'ai';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { detect, recordCall, recordResult, resetHistory } from './loop-detection';
 import { calculateDelay, isRetryable, sleep } from './retry';
 import type { ToolRegistry } from './tools';
+import { normalizeUsage, type UsageTracker } from './usage/tracker';
 
 const MAX_STEPS = 15;
 const MAX_RETRIES = 3;
@@ -36,6 +37,7 @@ export async function agentLoop(
   registry: ToolRegistry,
   messages: ModelMessage[],
   system: string,
+  tracker?: UsageTracker,
 ) {
   let step = 0;
   let totalTokens = 0;
@@ -52,7 +54,7 @@ export async function agentLoop(
     let shouldBreak = false;
     let lastToolCall: { name: string; input: unknown } | null = null;
     let finalStep: Awaited<ReturnType<typeof streamText>['finalStep']>;
-    let stepUsage: Awaited<ReturnType<typeof streamText>['usage']>;
+    let stepUsage: Awaited<LanguageModelUsage>;
 
     const handleTextDelta = (text: string) => {
       process.stdout.write(text);
@@ -133,7 +135,7 @@ export async function agentLoop(
         }
 
         finalStep = await result.finalStep;
-        stepUsage = await result.usage;
+        stepUsage = finalStep.usage;
         break; // 成功拿到结果，跳出重试循环
       } catch (error) {
         if (attempt > MAX_RETRIES || !isRetryable(error)) throw error;
@@ -159,11 +161,24 @@ export async function agentLoop(
     // 把这一轮的对话结果合并到消息列表里，让模型在下一轮能看到上下文
     messages.push(...finalStep.response.messages);
 
-    // Token 预算追踪：budget 由调用方持有，跨轮持续累计
-    const inp = stepUsage.inputTokens ?? 0;
-    const out = stepUsage.outputTokens ?? 0;
+    // 把 usage 喂给 tracker；tracker 内部按四类 token 分别累加并算 cost
+    const norm = normalizeUsage(stepUsage);
+    const stepRecord = tracker?.record(model?.modelId || 'mock-model', norm);
+    totalTokens +=
+      norm.inputTokens + norm.outputTokens + norm.cacheReadTokens + norm.cacheWriteTokens;
 
-    totalTokens += inp + out;
+    // cache 命中时才打印一行简洁状态，让 cache hit 立刻可见
+    if (stepRecord && (norm.cacheReadTokens > 0 || norm.cacheWriteTokens > 0)) {
+      const tag =
+        norm.cacheReadTokens > 0
+          ? `\x1b[38;5;36m✓ cache hit\x1b[0m`
+          : `\x1b[38;5;220m✎ cache write\x1b[0m`;
+      const detail =
+        norm.cacheReadTokens > 0
+          ? `read ${norm.cacheReadTokens}`
+          : `write ${norm.cacheWriteTokens}`;
+      console.log(`  [${tag}] ${detail} tokens · 本步 $${stepRecord.cost.toFixed(5)}`);
+    }
 
     if (totalTokens > TOKEN_BUDGET * 0.9) {
       console.log(
