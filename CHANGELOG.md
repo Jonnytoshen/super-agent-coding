@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.9.0...v0.10.0) (2026-12-15)
+
+### Features
+
+- **usage:** add prompt cache simulation and cost tracking ([8eb55ec](https://github.com/Jonnytoshen/super-agent-coding/commit/8eb55ec692409231783032a6721ea6927c604fcf))
+
+### Bug Fixes
+
+- **commands:** sync token tracker after /defend ([03d8763](https://github.com/Jonnytoshen/super-agent-coding/commit/03d8763253e1eea702c01df882a501884ee18c29))
+- **config:** finish switching model config to DeepSeek ([2c46302](https://github.com/Jonnytoshen/super-agent-coding/commit/2c46302a9537fb8de901514bca63584903957395))
+
 ## [0.9.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.8.0...v0.9.0) (2026-08-21)
 
 ### Features
