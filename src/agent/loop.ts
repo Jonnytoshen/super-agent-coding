@@ -3,8 +3,8 @@ import type { LanguageModelUsage, ModelMessage } from 'ai';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
 import { detect, recordCall, recordResult, resetHistory } from './loop-detection';
 import { calculateDelay, isRetryable, sleep } from './retry';
-import type { ToolRegistry } from './tools';
-import { normalizeUsage, type UsageTracker } from './usage/tracker';
+import type { ToolRegistry } from '../tools';
+import { normalizeUsage, type UsageTracker } from '../usage/tracker';
 
 const MAX_STEPS = 15;
 const MAX_RETRIES = 3;

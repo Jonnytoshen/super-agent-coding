@@ -142,7 +142,7 @@ export function renderContextView(snapshot: ContextSnapshot): string {
 // ── Snapshot 构造：从消息列表 + 各种已知尺寸算 token 切片 ─────────
 
 export interface BuildSnapshotInput {
-  modelName: string; // "Mock Model" / "Qwen Plus" 等
+  modelName: string; // "Mock Model" / "DeepSeek Flash" 等
   modelId: string;
   windowTokens: number; // 比如 1_000_000
   systemPromptChars: number;
