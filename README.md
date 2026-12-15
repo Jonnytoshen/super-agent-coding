@@ -40,10 +40,15 @@ Step-by-step hands-on training in AI agent development.
 ├── scripts/
 │   └── release.mjs              # 自定义发布脚本
 ├── src/
-│   ├── index.ts                 # CLI 入口与交互命令
-│   ├── agent-loop.ts            # Agent 主循环
-│   ├── loop-detection.ts        # 循环检测
-│   ├── retry.ts                 # 重试策略
+│   ├── index.ts                 # CLI 入口与主流程编排
+│   ├── agent/
+│   │   ├── loop.ts              # Agent 主循环
+│   │   ├── loop-detection.ts    # 循环检测
+│   │   └── retry.ts             # 重试策略
+│   ├── commands/
+│   │   ├── command.ts           # 命令上下文与分发器
+│   │   ├── context.ts           # /context、/usage、/compact
+│   │   └── debug.ts             # /sim、/defend、/status、/cache
 │   ├── mock-model.ts            # 本地 Mock 模型与 cache 模拟
 │   ├── config.ts                # 环境变量
 │   ├── version.ts               # 版本号
@@ -114,29 +119,23 @@ pnpm start
   pnpm continue
   ```
 
-- 在启动时注入带不同时间戳的模拟历史（用于观察 Context 防线 / TTL 清理）：
-
-  ```bash
-  pnpm start -- --inject-fake-history
-  ```
-
 启动后可直接在 CLI 中输入自然语言指令，Agent 会自动决定是否调用工具。会话消息保存在 `.sessions/default.jsonl`，模型用量记录追加写入 `.usage/today.jsonl`；这两个目录均已在 `.gitignore` 中忽略。
 
 ## 交互命令
 
-| 命令                           | 说明                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------ |
-| `/context`（或 `context`）     | 显示 16×16 的 Context 占用矩阵与分类图例；启动时会自动展示一次                 |
-| `/usage`（或 `usage`）         | 显示当前进程累计的 token 用量、cache 命中率、成本、无 cache 基准成本与节省金额 |
-| `/cache off`（或 `cache off`） | 关闭 Mock cache 模拟，后续请求按 cache miss 计算                               |
-| `/cache on`（或 `cache on`）   | 重新开启 Mock cache 模拟                                                       |
-| `sim`（或 `模拟长对话`）       | 注入 120 条模拟历史消息（含大量工具结果），用于演示防线与压缩                  |
-| `defend`（或 `执行防线`）      | 立即执行 Context 防线，输出截断与修剪统计                                      |
-| `compact`（或 `压缩上下文`）   | 立即执行 microcompact 与 LLM 摘要压缩                                          |
-| `status`（或 `查看状态`）      | 输出当前消息数、工具结果数和 token 估算                                        |
-| `exit` 或直接回车              | 退出 CLI                                                                       |
+| 命令                       | 说明                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| `/context`                 | 显示 16×16 的 Context 占用矩阵与分类图例                                       |
+| `/usage`                   | 显示当前进程累计的 token 用量、cache 命中率、成本、无 cache 基准成本与节省金额 |
+| `/cache off`               | 关闭 Mock cache 模拟，后续请求按 cache miss 计算                               |
+| `/cache on`                | 重新开启 Mock cache 模拟                                                       |
+| `/sim`                     | 注入 20 条模拟历史消息（5 轮，含大量工具结果），用于演示防线与压缩             |
+| `/defend`                  | 立即执行 Context 防线，输出截断与修剪统计                                      |
+| `/compact`                 | 立即执行 microcompact 与 LLM 摘要压缩                                          |
+| `/status`                  | 输出当前消息数与 token 估算                                                    |
+| `/exit`、`exit` 或直接回车 | 退出 CLI                                                                       |
 
-启动时会自动执行一次 Context 防线与压缩检查（如果已有历史消息），并展示一次 `/context` 视图。
+启动时会自动执行一次 Context 防线与压缩检查（如果已有历史消息）；需要查看 Context 视图时输入 `/context`。
 
 ## 示例输入
 
@@ -185,8 +184,8 @@ Mock 模型只识别预设的触发词和少量简单模式；除这些场景外
 - 估算用量达到上下文窗口 75%（约 150,000 tokens）时自动触发压缩：
   - microcompact：把较早的可清理工具结果替换为占位符，保留最近 3 条
   - LLM 摘要：保留最近 6 条消息，将其余历史压缩成结构化摘要，并与上次摘要合并
-- 每次调用模型前执行防线；启动时及每轮对话结束后执行压缩检查。也可以使用 `sim`、`defend`、`compact` 手动演示
-- System Prompt 由 PromptBuilder 组装，依次包含核心规则、工具说明、延迟工具列表和会话上下文
+- 每次调用模型前执行防线；启动时及每轮对话结束后执行压缩检查。也可以使用 `/sim`、`/defend`、`/compact` 手动演示
+- System Prompt 由 PromptBuilder 组装，依次包含核心规则、工具说明、延迟工具列表和会话上下文，并在每轮对话前基于当前会话状态重新生成
 
 ### 用量、cache 与成本
 
