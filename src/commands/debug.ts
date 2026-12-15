@@ -86,6 +86,7 @@ export const debugCommands: CommandHandler[] = [
     console.log('\n--- 执行三层防线 ---');
     const before = estimateMessageTokens(ctx.messages);
     const def = applyDefense(ctx.messages, ctx.timestamps);
+    ctx.tokenTracker.replaceMessages(ctx.messages, def.messages);
     ctx.messages = def.messages;
     console.log(`  [Layer 2] 截断: ${def.truncated} 条, 预算清理: ${def.compacted} 条`);
     console.log(`  [Layer 3] 软修剪: ${def.softPruned}, 硬清除: ${def.hardPruned}`);
