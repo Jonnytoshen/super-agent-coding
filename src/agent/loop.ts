@@ -6,9 +6,9 @@ import { calculateDelay, isRetryable, sleep } from './retry';
 import type { ToolRegistry } from '../tools';
 import { normalizeUsage, type UsageTracker } from '../usage/tracker';
 
-const MAX_STEPS = 15;
+const MAX_STEPS = 30;
 const MAX_RETRIES = 3;
-const TOKEN_BUDGET = 50000;
+const TOKEN_BUDGET = 200000;
 
 /**
  * ** Agent 循环的核心逻辑**
