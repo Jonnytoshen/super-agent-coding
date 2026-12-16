@@ -9,7 +9,7 @@ Step-by-step hands-on training in AI agent development.
 - 上下文管理：三层 Context 防线、自动压缩与 `/context` 视图
 - Prompt cache 模拟与 token 用量 / 成本追踪
 - 会话持久化与恢复
-- 跨会话记忆：Markdown 记忆文件、`memory` 工具与 `/memory` 命令
+- 跨会话记忆：Markdown 记忆文件、`memory` 工具与 `/memory` / `/dream` 命令，支持 BM25 搜索与 lint 体检
 - GitHub MCP 动态工具注册与 `tool_search` 延迟加载
 
 默认使用 DeepSeek 模型；未配置 `DEEPSEEK_API_KEY` 时自动回退到本地 Mock 模型，便于离线演练。
@@ -22,12 +22,12 @@ Step-by-step hands-on training in AI agent development.
 - 支持在启动时通过 MCP 动态注册 GitHub 工具，统一纳入 ToolRegistry，退出时自动关闭连接
 - 支持基于 Tavily / Serper 的最新信息检索，再用 `web_fetch` 深挖具体页面
 - `tool_search` 按精确工具名加载延迟工具定义，支持逗号分隔多个工具名
-- Agent Loop 稳定性防护：循环检测、可重试错误的指数退避重试、Token 预算（50,000 tokens）；单次循环最多 15 步
+- Agent Loop 稳定性防护：循环检测、可重试错误的指数退避重试、Token 预算（200,000 tokens）；单次循环最多 30 步
 - Context 防线：Token 估算与追踪、超大工具结果截断、TTL 清理；达到窗口 75% 时自动压缩（microcompact + LLM 摘要）
-- 跨会话记忆：`memory` 工具支持 save / list / search / read / delete，记忆保存在 `.memory/`，新会话自动加载并注入 System Prompt
+- 跨会话记忆：`memory` 工具支持 save / list / search / read / delete / lint；搜索按 BM25 排序，记忆保存在 `.memory/`，新会话自动加载并注入 System Prompt
 - System Prompt 由 PromptBuilder 按模块组装（核心规则、工具说明、延迟工具列表、记忆上下文、会话上下文）
 - Prompt cache 与成本追踪：按步统计 input / output / cache read / cache write，估算模型成本，`/usage` 查看累计与节省金额
-- 无 API Key 时自动切换 Mock 模型，支持工具调用、并发、重试、死循环、cache 与记忆模拟
+- 无 API Key 时自动切换 Mock 模型，支持工具调用、并发、重试、死循环、cache，以及记忆搜索 / lint / dream 流程模拟
 
 ## 项目结构
 
@@ -51,7 +51,8 @@ Step-by-step hands-on training in AI agent development.
 │   │   ├── command.ts           # 命令上下文与分发器
 │   │   ├── context.ts           # /context、/usage、/compact
 │   │   ├── debug.ts             # /sim、/defend、/status、/cache
-│   │   └── memory.ts            # /memory、/memory search
+│   │   ├── dream.ts             # /dream 记忆整理
+│   │   └── memory.ts            # /memory、/memory search、/memory lint
 │   ├── mock-model.ts            # 本地 Mock 模型与 cache 模拟
 │   ├── config.ts                # 环境变量
 │   ├── version.ts               # 版本号
@@ -66,7 +67,9 @@ Step-by-step hands-on training in AI agent development.
 │   ├── session/
 │   │   └── store.ts             # 会话 JSONL 持久化
 │   ├── memory/
-│   │   └── store.ts             # 记忆存储（Markdown 文件与 MEMORY.md 索引）
+│   │   ├── store.ts             # 记忆存储（Markdown 文件与 MEMORY.md 索引）
+│   │   ├── search.ts            # BM25 分词与相关性排序
+│   │   └── validator.ts         # lint 体检与 TTL 规则
 │   ├── tools/                   # ToolRegistry、MCP 客户端与内置工具
 │   ├── types/
 │   └── utils/                   # token 估算与消息 / 工具结果字符串化
@@ -137,8 +140,10 @@ pnpm start
 | `/sim`                     | 注入 20 条模拟历史消息（5 轮，含大量工具结果），用于演示防线与压缩             |
 | `/defend`                  | 立即执行 Context 防线，输出截断与修剪统计                                      |
 | `/compact`                 | 立即执行 microcompact 与 LLM 摘要压缩                                          |
-| `/memory`                  | 列出全部记忆条目（类型、名称与描述）                                           |
-| `/memory search <关键词>`  | 按关键词搜索记忆（匹配名称、描述与内容）                                       |
+| `/memory`                  | 列出全部记忆条目（类型、名称与描述），并标出 lint 有警告的条目                 |
+| `/memory search <关键词>`  | BM25 搜索记忆（名称 / 描述 / 内容，显示相关性分数，最多 5 条）                 |
+| `/memory lint`             | 扫描记忆库，报告过期路径、久未读取与重名等问题                                 |
+| `/dream`                   | 记忆整理：lint 扫描 → 清理 / 合并 / 更新 → 输出报告（使用当前模型）            |
 | `/status`                  | 输出当前消息数与 token 估算                                                    |
 | `/exit`、`exit` 或直接回车 | 退出 CLI                                                                       |
 
@@ -174,7 +179,9 @@ pnpm start
 - `测试截断`：读取 `sample-data.txt`，验证工具结果截断
 - `记住 <内容>` / `remember <内容>`：调用 `memory` 保存记忆（含「喜欢 / 偏好」记为 `user`，含「不要 / 别 / don't」记为 `feedback`，其余记为 `project`）
 - `我的记忆` / `记忆列表` / `memory list`：调用 `memory` 列出记忆
-- `搜索记忆 <关键词>` / `memory search <关键词>`：调用 `memory` 搜索记忆
+- `搜记忆 <关键词>` / `搜索记忆 <关键词>` / `找记忆 <关键词>` / `memory search <关键词>`：调用 `memory` 进行 BM25 搜索
+- `lint 记忆` / `检查记忆` / `记忆体检` / `lint`：调用 `memory` 执行 lint 体检
+- `dream`：触发多步记忆整理流程（list → lint → 删除过期 / 重名条目 → 报告）；使用 `/dream` 命令时也会走同一流程
 - `北京天气怎么样`：调用 `get_weather`
 - `计算 2 + 3`：调用 `calculator`
 - `帮我看看 README.md`：调用 `read_file`
@@ -209,32 +216,35 @@ Mock 模型只识别预设的触发词和少量简单模式；除这些场景外
 
 ## 记忆系统
 
-- 记忆保存在项目根目录的 `.memory/`：`MEMORY.md` 是索引文件，每条记忆保存为独立的 `{type}_{slug}.md` 文件，文件包含 YAML frontmatter（`name`、`description`、`type`）与正文
+- 记忆保存在项目根目录的 `.memory/`：`MEMORY.md` 是索引文件，每条记忆保存为独立的 `{type}_{slug}.md` 文件，文件包含 YAML frontmatter（`name`、`description`、`type`、`lastWriteAt`、`lastReadAt`，后两者为 Unix 毫秒时间戳）与正文
 - 支持四种记忆类型：`user`（用户偏好）、`feedback`（纠正反馈）、`project`（项目信息）、`reference`（参考资料）
-- `memory` 工具提供五种操作：`save`（新增或覆盖同名记忆）、`list`（列表）、`search`（按关键词搜索名称 / 描述 / 内容）、`read`（读取指定文件）、`delete`（删除文件并清理索引）；该工具标记为串行、读写，与其他写工具一样走 ToolRegistry 的独占锁
+- `memory` 工具提供六种操作：`save`（新增或覆盖同名记忆）、`list`（列表）、`search`（BM25 搜索）、`read`（读取指定文件并更新 `lastReadAt`）、`delete`（删除文件并清理索引）、`lint`（体检并返回内容预览与问题清单）；该工具标记为串行、读写，与其他写工具一样走 ToolRegistry 的独占锁
+- `search` 使用 BM25 对名称 / 描述 / 内容进行分词和相关性排序（名称与描述加权，中文按字切分、英文按词切分），只返回得分大于 0 的前 5 条结果；`/memory search` 与 `memory` 工具的搜索结果都会显示 `score`
+- `lint` 检查三类问题：`stale_path`（正文引用的文件路径已不存在）、`never_used`（超过该类型 TTL 未读取）与 `duplicate_name`（多条记忆重名）；TTL 分别为 `user` 365 天、`feedback` 90 天、`project` 30 天、`reference` 14 天
+- `lint` 只做静态分析，不会修改文件；带 `lastReadAt` 的记忆才会参与过期检查。`/memory` 列表会用 ⚠️ 标出有问题的条目，`/memory lint` 打印详细报告；`memory` 工具的 `lint` 结果自带内容预览，Agent 可直接据此 `delete` 或 `save`
 - 启动时 `MemoryStore` 会自动创建 `.memory/` 与 `MEMORY.md`，并打印已加载的记忆条数；记忆段落通过 PromptBuilder 的 `memoryContext` 注入 System Prompt，新会话无需 `--continue` 也能读取已有记忆
-- System Prompt 中的记忆段落包含记忆条数、索引内容，以及「记忆是线索，不是事实——使用前先验证准确性」的提示，并在每轮请求前重新生成
+- System Prompt 中的记忆段落包含记忆条数、索引内容、`read` / `search` / `lint` 使用提示，以及记忆使用原则（先验证记忆是否仍然准确、不保存可从代码 / Git / 文档推导的信息等），并在每轮请求前重新生成
 - 两个硬性约束：`MEMORY.md` 最多 200 行，超出时移除最早的条目；单个记忆文件读取最多 4000 字符，超出部分会被截断
-- `/memory`（或 `memory`）查看全部记忆，`/memory search <关键词>` 搜索记忆；`/context` 的 Memory 分类会统计记忆段落的字符数
+- `/memory`（或 `memory`）查看全部记忆并标出问题条目，`/memory search <关键词>` 进行 BM25 搜索，`/memory lint` 执行体检；`/dream` 让 Agent 在当前会话中按「lint 扫描 → 清理 / 合并 / 更新 → 报告」流程整理记忆库；`/context` 的 Memory 分类会统计记忆段落的字符数
 
 ## 内置工具一览
 
-| 工具名           | 作用                                                   | 并发安全 | 只读 |
-| ---------------- | ------------------------------------------------------ | -------- | ---- |
-| `web_search`     | 搜索互联网最新信息（Tavily / Serper）                  | 是       | 是   |
-| `web_fetch`      | 抓取网页并转为 Markdown                                | 是       | 是   |
-| `get_weather`    | 查询城市天气（Mock 数据：北京 / 上海 / 深圳）          | 是       | 是   |
-| `calculator`     | 计算数学表达式                                         | 是       | 是   |
-| `read_file`      | 读取文件内容                                           | 是       | 是   |
-| `list_directory` | 列目录内容                                             | 是       | 是   |
-| `glob`           | 按 glob 模式搜索文件                                   | 是       | 是   |
-| `grep`           | 跨文件正则搜索                                         | 是       | 是   |
-| `write_file`     | 写入文件                                               | 否       | 否   |
-| `edit_file`      | 精确替换文件片段                                       | 否       | 否   |
-| `start_preview`  | 启动 `app/` 预览服务器                                 | 否       | 否   |
-| `bash`           | 执行 Shell 命令                                        | 否       | 否   |
-| `tool_search`    | 按工具名加载延迟工具的完整定义                         | 是       | 是   |
-| `memory`         | 跨会话记忆管理（save / list / search / read / delete） | 否       | 否   |
+| 工具名           | 作用                                                          | 并发安全 | 只读 |
+| ---------------- | ------------------------------------------------------------- | -------- | ---- |
+| `web_search`     | 搜索互联网最新信息（Tavily / Serper）                         | 是       | 是   |
+| `web_fetch`      | 抓取网页并转为 Markdown                                       | 是       | 是   |
+| `get_weather`    | 查询城市天气（Mock 数据：北京 / 上海 / 深圳）                 | 是       | 是   |
+| `calculator`     | 计算数学表达式                                                | 是       | 是   |
+| `read_file`      | 读取文件内容                                                  | 是       | 是   |
+| `list_directory` | 列目录内容                                                    | 是       | 是   |
+| `glob`           | 按 glob 模式搜索文件                                          | 是       | 是   |
+| `grep`           | 跨文件正则搜索                                                | 是       | 是   |
+| `write_file`     | 写入文件                                                      | 否       | 否   |
+| `edit_file`      | 精确替换文件片段                                              | 否       | 否   |
+| `start_preview`  | 启动 `app/` 预览服务器                                        | 否       | 否   |
+| `bash`           | 执行 Shell 命令                                               | 否       | 否   |
+| `tool_search`    | 按工具名加载延迟工具的完整定义                                | 是       | 是   |
+| `memory`         | 跨会话记忆管理（save / list / search / read / delete / lint） | 否       | 否   |
 
 > 说明：MCP 工具（如 `mcp__github__*`）默认标记为延迟加载工具。CLI 启动时会区分活跃工具与延迟工具，并打印各自的 token 估算；System Prompt 会列出延迟工具名称与提示，并引导模型先调用 `tool_search` 获取完整参数 Schema。`tool_search` 支持逗号分隔多个精确工具名。
 
