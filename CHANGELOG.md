@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.11.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.10.0...v0.11.0) (2026-12-16)
+
+### Features
+
+- **memory:** add /dream memory maintenance command ([84638ce](https://github.com/Jonnytoshen/super-agent-coding/commit/84638cead6b5a3aa3d8101be4dc21fe1e7a49912))
+- **memory:** add BM25 search ([5358d7a](https://github.com/Jonnytoshen/super-agent-coding/commit/5358d7a423d3b1c9334ab942e0086dddf0a758fc))
+- **memory:** add cross-session memory system ([e964688](https://github.com/Jonnytoshen/super-agent-coding/commit/e964688b05ef0f67613864918af7d6d545b4fc29))
+- **memory:** add lint maintenance ([87bdc54](https://github.com/Jonnytoshen/super-agent-coding/commit/87bdc54c0504e33d1bc6cc5b9f99f00e4a0ec6a4))
+
 ## [0.10.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.9.0...v0.10.0) (2026-12-15)
 
 ### Features
