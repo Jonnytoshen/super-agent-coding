@@ -53,11 +53,16 @@ type SearchAction = {
 };
 
 function executeSearchAction(memoryStore: MemoryStore, args: SearchAction): string {
-  const results = memoryStore.search(args.query || '');
+  const results = memoryStore.search(args.query || '', 5);
   if (results.length === 0) return `没有找到与 "${args.query}" 相关的记忆。`;
   return (
-    `搜索结果（${results.length} 条匹配）：\n` +
-    results.map((e) => `  [${e.type}] ${e.name} — ${e.description}`).join('\n')
+    `BM25 搜索结果（${results.length} 条）：\n` +
+    results
+      .map(
+        (h) =>
+          `  [score=${h.score.toFixed(2)}] [${h.entry.type}] ${h.entry.name} — ${h.entry.description}`,
+      )
+      .join('\n')
   );
 }
 

@@ -10,6 +10,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { bm25Search, type SearchHit } from './search';
 
 export interface MemoryEntry {
   name: string;
@@ -111,13 +112,8 @@ export class MemoryStore {
     return entries;
   }
 
-  search(query: string): MemoryEntry[] {
-    const all = this.list();
-    const keywords = query.toLowerCase().split(/\s+/);
-    return all.filter((entry) => {
-      const text = `${entry.name} ${entry.description} ${entry.content}`.toLowerCase();
-      return keywords.some((kw) => text.includes(kw));
-    });
+  search(query: string, topK = 5): SearchHit[] {
+    return bm25Search(this.list(), query, topK);
   }
 
   loadIndex(): string {
