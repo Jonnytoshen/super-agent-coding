@@ -88,32 +88,53 @@ function executeDeleteAction(memoryStore: MemoryStore, args: DeleteAction): stri
     : `文件不存在: ${args.filename}`;
 }
 
+type LintAction = {
+  action: 'lint';
+};
+
+function executeLintAction(memoryStore: MemoryStore): string {
+  const reports = memoryStore.lint();
+  if (reports.length === 0) return '记忆库健康，没有发现问题。';
+  const lines = [`记忆库 lint 报告（${reports.length} 条有问题）：`, ''];
+  for (const r of reports) {
+    const fname = r.entry.filePath.split('/').pop();
+    const preview = r.entry.content.slice(0, 100).replace(/\n/g, ' ');
+    lines.push(`📁 ${fname}  [${r.entry.type}] ${r.entry.name}`);
+    lines.push(`   内容预览: ${preview}${r.entry.content.length > 100 ? '...' : ''}`);
+    for (const issue of r.issues) lines.push(`   • ${issue.kind}: ${issue.message}`);
+    lines.push('');
+  }
+  lines.push('提示: 基于以上报告直接操作即可（delete 删除、save 覆盖更新），不需要逐条 read。');
+  return lines.join('\n');
+}
+
 export function createMemoryTool(memoryStore: MemoryStore): ToolDefinition {
   return {
     name: 'memory',
     description:
-      '管理跨会话记忆。action: save（保存）| list（列表）| search（搜索）| read（读取）| delete（删除）',
+      '管理跨会话记忆。action: save | list | search | read | delete | lint。read/delete 需要 filename（如 project_xxx.md）；save 同名自动覆盖；lint 结果自带内容预览，不需要逐条 read',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['save', 'list', 'search', 'read', 'delete'] },
-        name: { type: 'string', description: '记忆名称（save 时必填）' },
-        description: { type: 'string', description: '一句话描述（save 时必填）' },
-        type: {
+        action: { type: 'string', enum: ['save', 'list', 'search', 'read', 'delete', 'lint'] },
+        name: { type: 'string', description: 'save 时的记忆名称' },
+        description: { type: 'string', description: 'save 时的一句话描述' },
+        type: { type: 'string', enum: ['user', 'feedback', 'project', 'reference'] },
+        content: { type: 'string', description: 'save 时的记忆内容' },
+        query: { type: 'string', description: 'search 时的搜索关键词' },
+        filename: {
           type: 'string',
-          enum: ['user', 'feedback', 'project', 'reference'],
-          description: '记忆类型（save 时必填）',
+          description: 'read/delete 时的文件名，如 project_deploy-process.md',
         },
-        content: { type: 'string', description: '记忆内容（save 时必填）' },
-        query: { type: 'string', description: '搜索关键词（search 时必填）' },
-        filename: { type: 'string', description: '文件名（read/delete 时必填）' },
       },
       required: ['action'],
       additionalProperties: false,
     },
     isConcurrencySafe: false,
     isReadOnly: false,
-    execute: async (args: SaveAction | ListAction | SearchAction | ReadAction | DeleteAction) => {
+    execute: async (
+      args: SaveAction | ListAction | SearchAction | ReadAction | DeleteAction | LintAction,
+    ) => {
       switch (args.action) {
         case 'save': {
           return Promise.resolve(executeSaveAction(memoryStore, args));
@@ -129,6 +150,9 @@ export function createMemoryTool(memoryStore: MemoryStore): ToolDefinition {
         }
         case 'delete': {
           return Promise.resolve(executeDeleteAction(memoryStore, args));
+        }
+        case 'lint': {
+          return Promise.resolve(executeLintAction(memoryStore));
         }
         default:
           return Promise.resolve(`未知操作: ${(args as { action: string }).action}`);
