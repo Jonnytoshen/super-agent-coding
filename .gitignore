@@ -9,3 +9,6 @@ node_modules
 
 # Ignore usage log files
 /.usage
+
+# Ignore memory files
+/.memory

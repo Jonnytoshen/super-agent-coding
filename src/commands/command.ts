@@ -6,6 +6,7 @@ import type { SessionStore } from '../session/store';
 import type { SafeAny } from '../types';
 import type { TokenTracker } from '../context/defense';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
+import type { MemoryStore } from '../memory/store';
 
 /**
  * 命令上下文，包含了执行命令所需的所有信息:
@@ -24,6 +25,7 @@ export interface CommandContext {
   usageTracker: UsageTracker;
   tokenTracker: TokenTracker;
   sessionStore: SessionStore;
+  memoryStore: MemoryStore;
   model: LanguageModelV4;
   makePromptCtx: () => PromptContext;
   ask: () => void;

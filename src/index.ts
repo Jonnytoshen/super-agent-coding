@@ -24,6 +24,9 @@ import { UsageTracker } from './usage/tracker';
 import { type CommandContext, createDispatcher } from './commands/command';
 import { contextCommands } from './commands/context';
 import { debugCommands } from './commands/debug';
+import { MemoryStore } from './memory/store';
+import { createMemoryTool } from './tools/Memory';
+import { memoryCommands } from './commands/memory';
 
 // 创建 OpenAI 实例
 const deepseek = createOpenAI({
@@ -37,6 +40,11 @@ const model = DEEPSEEK_API_KEY ? deepseek.chat('deepseek-flash') : createMockMod
 // 注册工具
 const registry = new ToolRegistry();
 registry.register(...tools, ToolSearch(registry)); // ToolSearch 需要访问 registry，所以放在最后注册
+
+// ---- Init MemoryStore and register MemoryTool ----
+const memoryStore = new MemoryStore('.');
+memoryStore.init();
+registry.register(createMemoryTool(memoryStore));
 
 async function connectMCP() {
   let canSpawn = true;
@@ -102,7 +110,7 @@ function printTools(): void {
   console.log(`  Token 估算: ~${estimate.active} (活跃) + ~${estimate.deferred} (延迟)`);
 }
 
-const dispatch = createDispatcher([...contextCommands, ...debugCommands]);
+const dispatch = createDispatcher([...contextCommands, ...debugCommands, ...memoryCommands]);
 
 async function main() {
   await connectMCP();
@@ -112,7 +120,7 @@ async function main() {
   // Session 持久化
   const isContinue = process.argv.includes('--continue');
   const sessionId = 'default';
-  const store = new SessionStore(sessionId);
+  const sessionStore = new SessionStore(sessionId);
   const timestamps = new Map<number, number>();
   const tokenTracker = new TokenTracker();
   const usageTracker = new UsageTracker('.usage/today.jsonl');
@@ -120,8 +128,8 @@ async function main() {
   let summary = '';
   let messages: ModelMessage[] = [];
 
-  if (isContinue && store.exists()) {
-    messages = store.load();
+  if (isContinue && sessionStore.exists()) {
+    messages = sessionStore.load();
     console.log(`\n[Session] 恢复会话，${messages.length} 条历史消息`);
   } else {
     console.log(`\n[Session] 新会话`);
@@ -142,6 +150,7 @@ async function main() {
     .pipe('coreRules', coreRules())
     .pipe('toolGuide', toolGuide())
     .pipe('deferredTools', deferredTools())
+    .pipe('memoryContext', () => memoryStore.buildPromptSection())
     .pipe('sessionContext', sessionContext());
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -185,7 +194,8 @@ async function main() {
         builder,
         usageTracker,
         tokenTracker,
-        sessionStore: store,
+        sessionStore,
+        memoryStore,
         model,
         makePromptCtx,
         ask,
@@ -202,7 +212,7 @@ async function main() {
       messages.push(userMsg);
       tokenTracker.addMessage(userMsg);
       timestamps.set(messages.length - 1, Date.now());
-      store.append(userMsg);
+      sessionStore.append(userMsg);
 
       // Apply defense to messages (truncate tool results, prune old messages, estimate tokens) before
       // every model turn
@@ -222,7 +232,7 @@ async function main() {
       for (let i = 0; i < messages.length; i++) {
         timestamps.set(i, now);
       }
-      store.appendAll(newMessages);
+      sessionStore.appendAll(newMessages);
 
       const status = tokenTracker.status;
       console.log(
@@ -242,12 +252,17 @@ async function main() {
 
   console.log(`Super Agent v${VERSION} — Cache & Cost (type "exit" to quit)`);
   console.log('快捷命令：');
-  console.log('  /context    — 终端里看 context 占用矩阵（参考 Claude Code）');
-  console.log('  /usage      — 累计 token 用量、cache 命中率、节省金额');
-  console.log('  /compact    — 立即执行 microcompact 与 LLM 摘要压缩');
-  console.log('  /cache off  — 关闭 cache 模拟，对比开 vs 关的成本差');
-  console.log('  /cache on   — 重新开启 cache 模拟');
-  console.log('  /status     — 当前消息数和 token 估算');
+  console.log('  /context        — 终端里看 context 占用矩阵（参考 Claude Code）');
+  console.log('  /usage          — 累计 token 用量、cache 命中率、节省金额');
+  console.log('  /compact        — 立即执行 microcompact 与 LLM 摘要压缩');
+  console.log('  /cache off      — 关闭 cache 模拟，对比开 vs 关的成本差');
+  console.log('  /cache on       — 重新开启 cache 模拟');
+  console.log('  /memory         — 查看所有记忆');
+  console.log('  /memory search  — 搜索记忆');
+  console.log('  /status         — 当前消息数和 token 估算');
+  console.log('');
+  console.log(`  已加载 ${memoryStore.list().length} 条历史记忆`);
+  console.log('');
 
   ask();
 }
