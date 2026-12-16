@@ -7,6 +7,7 @@ export const contextCommands: CommandHandler[] = [
   (cmd, ctx) => {
     if (cmd !== '/context') return false;
     const SYSTEM = ctx.builder.build(ctx.makePromptCtx());
+    const memoryChars = ctx.memoryStore?.buildPromptSection().length ?? 0;
     const snapshot = buildContextSnapshot({
       modelName: DEEPSEEK_API_KEY ? 'DeepSeek Flash' : 'Mock Model (开发用)',
       modelId: DEEPSEEK_API_KEY ? 'deepseek-flash' : 'mock-model',
@@ -22,7 +23,7 @@ export const contextCommands: CommandHandler[] = [
             JSON.stringify(t.parameters || {}).length,
           0,
         ),
-      memoryChars: 0,
+      memoryChars,
       skillsChars: 0,
       messages: ctx.messages,
     });
