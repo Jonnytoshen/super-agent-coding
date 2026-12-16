@@ -27,6 +27,7 @@ import { debugCommands } from './commands/debug';
 import { MemoryStore } from './memory/store';
 import { createMemoryTool } from './tools/Memory';
 import { memoryCommands } from './commands/memory';
+import { dreamCommands } from './commands/dream';
 
 // 创建 OpenAI 实例
 const deepseek = createOpenAI({
@@ -110,7 +111,12 @@ function printTools(): void {
   console.log(`  Token 估算: ~${estimate.active} (活跃) + ~${estimate.deferred} (延迟)`);
 }
 
-const dispatch = createDispatcher([...contextCommands, ...debugCommands, ...memoryCommands]);
+const dispatch = createDispatcher([
+  ...contextCommands,
+  ...debugCommands,
+  ...memoryCommands,
+  ...dreamCommands,
+]);
 
 async function main() {
   await connectMCP();
@@ -259,6 +265,8 @@ async function main() {
   console.log('  /cache on       — 重新开启 cache 模拟');
   console.log('  /memory         — 查看所有记忆');
   console.log('  /memory search  — 搜索记忆');
+  console.log('  /memory lint    — 扫描记忆库');
+  console.log('  /dream          — 记忆整理（lint → 清理 → 合并 → 报告）');
   console.log('  /status         — 当前消息数和 token 估算');
   console.log('');
   console.log(`  已加载 ${memoryStore.list().length} 条历史记忆`);
