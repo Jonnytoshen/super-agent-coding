@@ -63,7 +63,8 @@ export class SkillLoader {
 
     const entries = fs.readdirSync(this.skillsDir, { withFileTypes: true });
     for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
+      // 符号链接目录的 Dirent.isDirectory() 为 false，需要跟随链接判断
+      if (!entry.isDirectory() && !(entry.isSymbolicLink() && this.isDir(entry.name))) continue;
       const skillFile = path.join(this.skillsDir, entry.name, SKILL_FILE);
       if (!fs.existsSync(skillFile)) continue;
 
@@ -82,6 +83,14 @@ export class SkillLoader {
     }
 
     return this.list();
+  }
+
+  private isDir(name: string): boolean {
+    try {
+      return fs.statSync(path.join(this.skillsDir, name)).isDirectory();
+    } catch {
+      return false;
+    }
   }
 
   list(): SkillDefinition[] {
