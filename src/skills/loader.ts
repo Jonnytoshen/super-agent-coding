@@ -36,6 +36,15 @@ const rejectJs = {
 };
 const MATTER_OPTIONS = { engines: { js: rejectJs, javascript: rejectJs } };
 
+const MAX_FIELD_CHARS = 200;
+const MAX_CONTENT_CHARS = 20_000;
+
+// 折叠换行并截断，避免 skill 元数据伪造 prompt 段落。
+function oneLine(text: string, max = MAX_FIELD_CHARS): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max)}...` : flat;
+}
+
 export class SkillLoader {
   private readonly baseDir: string;
   private skills = new Map<string, SkillDefinition>();
@@ -92,8 +101,12 @@ export class SkillLoader {
       for (const name of activeSkills) {
         const skill = this.skills.get(name);
         if (!skill) continue;
-        lines.push(`[激活的 Skill: ${skill.name}]`);
-        lines.push(skill.content);
+        lines.push(`[激活的 Skill: ${oneLine(skill.name)}]`);
+        lines.push(
+          skill.content.length > MAX_CONTENT_CHARS
+            ? `${skill.content.slice(0, MAX_CONTENT_CHARS)}\n...(已截断)`
+            : skill.content,
+        );
         lines.push('');
       }
     }
@@ -101,8 +114,8 @@ export class SkillLoader {
     const available = this.list()
       .filter((s) => !activeSkills.has(s.name))
       .map((s) => {
-        const hint = s.whenToUse ? ` (适用场景: ${s.whenToUse})` : '';
-        return `  /${s.name} — ${s.description}${hint}`;
+        const hint = s.whenToUse ? ` (适用场景: ${oneLine(s.whenToUse)})` : '';
+        return `  /${oneLine(s.name)} — ${oneLine(s.description)}${hint}`;
       });
 
     if (available.length > 0) {
