@@ -13,12 +13,12 @@
  * 可能是完全不同的文档集。如果各取 5 条就合并，好结果可能在某一条路径里排第 6 被截断了。
  *
  */
-import type { Chunk, StoredChunk } from './chunker';
+import type { Chunk } from './chunker';
 import { embed, type EmbeddingFn } from './embedder';
 import type { VectorStore } from './store/vector-store';
 
 export interface SearchResult {
-  chunk: StoredChunk;
+  chunk: Chunk;
   score: number;
   vectorScore: number;
   keywordScore: number;

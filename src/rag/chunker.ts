@@ -88,6 +88,10 @@ function makeChunk(source: string, text: string, index: number): Chunk {
     text,
     source,
     index,
-    tokenEstimate: Math.ceil(text.length / CHARS_PER_TOKEN),
+    tokenEstimate: estimateTokens(text),
   };
+}
+
+export function estimateTokens(text: string): number {
+  return Math.ceil(text.length / CHARS_PER_TOKEN);
 }
