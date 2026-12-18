@@ -48,20 +48,37 @@ const FTS_INDEX_VERSION = 1;
 
 export class SqliteVectorStore implements VectorStore {
   private db: Database.Database;
-  private replaceChunk: (chunk: Chunk, embedding: number[]) => void;
+  private stmts: {
+    deleteChunk: Database.Statement;
+    deleteVec: Database.Statement;
+    deleteFts: Database.Statement;
+    insertChunk: Database.Statement;
+    insertVec: Database.Statement;
+    insertFts: Database.Statement;
+  };
 
   constructor(dbPath: string = '.knowledge.db') {
     this.db = new Database(dbPath);
     sqliteVec.load(this.db); // 加载向量搜索扩展
     this.createTables();
     this.migrateFtsIndex();
-    // chunks_vec 是 vec0 虚拟表，不支持 INSERT OR REPLACE 的主键冲突处理——
-    // 重复导入同一文档会直接抛 UNIQUE constraint failed。因此这里统一走
-    // 「先删旧行，再插新行」的事务：既避免主键冲突，也保证三张表同步更新。
-    this.replaceChunk = this.db.transaction((chunk: Chunk, embedding: number[]) => {
-      this.deleteChunk(chunk.id);
-      this.insertChunk(chunk, embedding);
-    });
+    this.stmts = this.prepareWriteStatements();
+  }
+
+  // 写入语句只依赖表结构，预编译一次即可在批量导入时复用。
+  private prepareWriteStatements() {
+    const { db } = this;
+    return {
+      deleteChunk: db.prepare('DELETE FROM chunks WHERE id = ?'),
+      deleteVec: db.prepare('DELETE FROM chunks_vec WHERE id = ?'),
+      deleteFts: db.prepare('DELETE FROM chunks_fts WHERE id = ?'),
+      insertChunk: db.prepare(
+        `INSERT INTO chunks (id, text, source, chunk_index, embedding, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ),
+      insertVec: db.prepare('INSERT INTO chunks_vec (id, embedding) VALUES (?, ?)'),
+      insertFts: db.prepare('INSERT INTO chunks_fts (id, text, source) VALUES (?, ?, ?)'),
+    };
   }
 
   private createTables() {
@@ -112,39 +129,37 @@ export class SqliteVectorStore implements VectorStore {
   }
 
   add(chunk: Chunk, embedding: number[]): void {
-    this.replaceChunk(chunk, embedding);
+    // vec0 虚拟表不支持 INSERT OR REPLACE 的主键冲突处理，重复导入会抛 UNIQUE constraint failed；
+    // 因此「先删旧行再插新行」放进同一个事务（嵌套在 addBatch 中时 better-sqlite3 自动降级为 savepoint）。
+    this.db.transaction(() => {
+      this.deleteChunk(chunk.id);
+      this.insertChunk(chunk, embedding);
+    })();
   }
 
   private deleteChunk(id: string): void {
     // 三张表必须一起清理：少删任何一张都会留下孤儿索引，或在重新插入时再次触发主键冲突。
-    this.db.prepare('DELETE FROM chunks WHERE id = ?').run(id);
-    this.db.prepare('DELETE FROM chunks_vec WHERE id = ?').run(id);
-    this.db.prepare('DELETE FROM chunks_fts WHERE id = ?').run(id);
+    this.stmts.deleteChunk.run(id);
+    this.stmts.deleteVec.run(id);
+    this.stmts.deleteFts.run(id);
   }
 
   private insertChunk(chunk: Chunk, embedding: number[]): void {
     const now = Date.now();
-    this.db
-      .prepare(
-        `INSERT INTO chunks
-      (id, text, source, chunk_index, embedding, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(chunk.id, chunk.text, chunk.source, chunk.index, JSON.stringify(embedding), now);
-
-    this.db
-      .prepare(
-        `INSERT INTO chunks_vec (id, embedding)
-      VALUES (?, ?)`,
-      )
-      .run(chunk.id, Buffer.from(new Float32Array(embedding).buffer));
+    this.stmts.insertChunk.run(
+      chunk.id,
+      chunk.text,
+      chunk.source,
+      chunk.index,
+      JSON.stringify(embedding),
+      now,
+    );
+    this.stmts.insertVec.run(chunk.id, Buffer.from(new Float32Array(embedding).buffer));
 
     // FTS5 unicode61 会把一整段连续中文当作一个 token，所以 chunks_fts 里存的是
     // tokenize() 后、以空格分隔的词，和 keywordSearch 的查询分词保持同一口径。
     // 原文仍然保存在 chunks 表中，展示和向量化都继续使用原文。
-    this.db
-      .prepare('INSERT INTO chunks_fts (id, text, source) VALUES (?, ?, ?)')
-      .run(chunk.id, tokenize(chunk.text).join(' '), chunk.source);
+    this.stmts.insertFts.run(chunk.id, tokenize(chunk.text).join(' '), chunk.source);
   }
 
   addBatch(items: Array<{ chunk: Chunk; embedding: number[] }>): void {
