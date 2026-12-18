@@ -28,6 +28,14 @@ export interface SkillDefinition {
 const SKILLS_DIR = '.skills';
 const SKILL_FILE = 'SKILL.md';
 
+// gray-matter 默认会 eval `---js` front matter；skill 来自不可信目录，必须禁用。
+const rejectJs = {
+  parse: () => {
+    throw new Error('不支持 js front matter');
+  },
+};
+const MATTER_OPTIONS = { engines: { js: rejectJs, javascript: rejectJs } };
+
 export class SkillLoader {
   private readonly baseDir: string;
   private skills = new Map<string, SkillDefinition>();
@@ -106,7 +114,7 @@ export class SkillLoader {
   }
 
   private parseFrontmatter(raw: string): Omit<SkillDefinition, 'name' | 'dirPath'> | null {
-    const { data, content } = matter(raw);
+    const { data, content } = matter(raw, MATTER_OPTIONS);
 
     return {
       description: data.description || '',
