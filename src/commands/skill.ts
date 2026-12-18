@@ -77,8 +77,11 @@ export function createSkillCommands(
       activeSkills.add(name);
       console.log(`\n[skills] 激活 ${name}，开始执行...`);
 
+      // skill 全文已通过 system prompt 注入，这里只发触发语，避免重复占用 token
       const args = parts.slice(1).join(' ');
-      const content = args ? `${skill.content}\n\n用户指令: ${args}` : skill.content;
+      const content = args
+        ? `请按已激活的 skill「${name}」执行。\n\n用户指令: ${args}`
+        : `请按已激活的 skill「${name}」执行。`;
 
       const userMsg: ModelMessage = { role: 'user', content };
       ctx.messages.push(userMsg);
