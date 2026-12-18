@@ -12,6 +12,9 @@
  * - DashScope `text-embedding-v3`（中文表现优秀）
  */
 const DIMS = 128;
+// DashScope text-embedding-v3 单次请求最多 10 条输入
+const EMBEDDING_BATCH_SIZE = 10;
+const EMBEDDING_TIMEOUT_MS = 30_000;
 
 export type EmbeddingFn = (texts: string[]) => Promise<number[][]>;
 
@@ -38,7 +41,7 @@ function mockEmbed(text: string): number[] {
  * @returns Embedding 函数
  */
 export function createDashScopeEmbedder(baseURL: string, apiKey: string): EmbeddingFn {
-  return async (texts: string[]) => {
+  const embedBatch = async (texts: string[]): Promise<number[][]> => {
     const resp = await fetch(baseURL, {
       method: 'POST',
       headers: {
@@ -50,12 +53,21 @@ export function createDashScopeEmbedder(baseURL: string, apiKey: string): Embedd
         input: texts,
         dimensions: DIMS,
       }),
+      signal: AbortSignal.timeout(EMBEDDING_TIMEOUT_MS),
     });
     if (!resp.ok) {
       throw new Error(`Embedding API error: ${resp.status} ${await resp.text()}`);
     }
-    const data = (await resp.json()) as { data: Array<{ embedding: number[] }> };
-    return data.data.map((d) => d.embedding);
+    const data = (await resp.json()) as { data: Array<{ index: number; embedding: number[] }> };
+    return [...data.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
+  };
+
+  return async (texts: string[]) => {
+    const vectors: number[][] = [];
+    for (let i = 0; i < texts.length; i += EMBEDDING_BATCH_SIZE) {
+      vectors.push(...(await embedBatch(texts.slice(i, i + EMBEDDING_BATCH_SIZE))));
+    }
+    return vectors;
   };
 }
 
