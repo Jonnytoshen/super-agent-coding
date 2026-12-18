@@ -21,6 +21,11 @@ export class BasicVectorStore implements VectorStore {
     }
   }
 
+  replaceSource(source: string, items: Array<{ chunk: Chunk; embedding: number[] }>): void {
+    this.chunks = this.chunks.filter((c) => c.source !== source);
+    this.addBatch(items);
+  }
+
   size(): number {
     return this.chunks.length;
   }

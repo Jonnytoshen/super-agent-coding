@@ -170,6 +170,16 @@ export class SqliteVectorStore implements VectorStore {
     })();
   }
 
+  replaceSource(source: string, items: Array<{ chunk: Chunk; embedding: number[] }>): void {
+    this.db.transaction(() => {
+      const ids = this.db.prepare('SELECT id FROM chunks WHERE source = ?').all(source) as Array<{
+        id: string;
+      }>;
+      for (const { id } of ids) this.deleteChunk(id);
+      for (const { chunk, embedding } of items) this.add(chunk, embedding);
+    })();
+  }
+
   private deleteChunk(id: string): void {
     // 三张表必须一起清理：少删任何一张都会留下孤儿索引，或在重新插入时再次触发主键冲突。
     this.stmts.deleteChunk.run(id);

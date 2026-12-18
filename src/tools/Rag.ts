@@ -44,7 +44,10 @@ export async function ingestRagDocument(
       embedFn,
       chunks.map((c) => c.text),
     );
-    vectorStore.addBatch(chunks.map((c, i) => ({ chunk: c, embedding: embeddings[i] })));
+    vectorStore.replaceSource(
+      path,
+      chunks.map((c, i) => ({ chunk: c, embedding: embeddings[i] })),
+    );
     return `已导入 ${chunks.length} 个文档片段（来源: ${path}）。知识库共 ${vectorStore.size()} 个片段。`;
   } catch (e: unknown) {
     return `导入失败: ${(e as Error).message}`;
