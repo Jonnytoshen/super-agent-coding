@@ -1,6 +1,7 @@
 import type { MemoryStore } from '../memory/store';
 import type { PromptContext } from './prompt-builder';
 import type { VectorStore } from '../rag/store';
+import type { SkillLoader } from '../skills/loader';
 
 export function memoryContext(memoryStore: MemoryStore): (ctx: PromptContext) => string | null {
   return () => memoryStore.buildPromptSection();
@@ -20,4 +21,11 @@ export function ragContext(vectorStore: VectorStore): (ctx: PromptContext) => st
         : '';
     return `[知识库] 已导入 ${size} 个文档片段（来源: ${listed}${more}）。使用 rag_search 工具搜索知识库。`;
   };
+}
+
+export function skillContext(
+  skillLoader: SkillLoader,
+  activeSkills: Set<string>,
+): (ctx: PromptContext) => string | null {
+  return () => skillLoader.buildPromptSection(activeSkills);
 }

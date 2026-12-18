@@ -44,6 +44,7 @@
     "cli-table3": "^0.6.5",
     "dotenv": "^17.4.2",
     "fast-glob": "^3.3.3",
+    "gray-matter": "^4.0.3",
     "ora": "^9.4.0",
     "sqlite-vec": "^0.1.9",
     "turndown": "^7.2.4"
