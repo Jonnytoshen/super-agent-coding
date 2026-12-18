@@ -292,7 +292,7 @@ async function main() {
     });
   }
 
-  console.log(`Super Agent v${VERSION} — Cache & Cost (type "exit" to quit)`);
+  console.log(`Super Agent v${VERSION}`);
   console.log('快捷命令：');
   console.log('  /context             — 终端里看 context 占用矩阵（参考 Claude Code）');
   console.log('  /usage               — 累计 token 用量、cache 命中率、节省金额');
@@ -311,6 +311,7 @@ async function main() {
   console.log('  /skill unload <name> — 卸载指定的 skill');
   console.log('  /<skill-name>        — 调用指定的 skill');
   console.log('  /status              — 当前消息数和 token 估算');
+  console.log('  /exit                — 退出程序');
   console.log('');
 
   if (loadedSkills.length > 0) {

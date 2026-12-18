@@ -1,5 +1,5 @@
 /**
- * Mock Model v0.12
+ * Mock Model v0.13
  *
  * 模拟模型实现，主要用于开发和测试。
  * 这个模型不会调用真实的 LLM，而是根据输入 prompt 做一些简单的规则判断，返回模拟的输出。
@@ -85,8 +85,8 @@ function makeUsage(prompt: LanguageModelV4Prompt, outputChars = 80): LanguageMod
 
 const TEXT_RESPONSES: Record<string, string> = {
   default:
-    '你好！我是 Super Agent v0.12。我现在有知识库了——试试 "上次部署出了什么问题？" 看看 RAG 效果。',
-  greeting: '你好！我是 Super Agent v0.12，已经加载了知识库 :) 直接问我项目相关的问题吧。',
+    '你好！我是 Super Agent v0.13。现在支持 Skills 了。输入 /skill 看看有哪些可用的，或者直接 /code-review 试试。',
+  greeting: '你好！我是 Super Agent v0.13，支持 Skills 切换。试试 /code-review 进入代码审查模式 :)',
   memorySaved: '好的，我已经把这条信息存到记忆里了。下次你重新打开对话，我还会记得这件事。',
   memoryRecalled: '让我查一下记忆...',
   lintFinished:
