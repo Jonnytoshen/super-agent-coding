@@ -94,11 +94,11 @@ export function createSkillCommands(
           const now = Date.now();
           for (let i = beforeLen; i < ctx.messages.length; i++) ctx.timestamps.set(i, now);
           ctx.sessionStore.appendAll(newMessages);
-          ctx.ask();
         })
         .catch((err) => {
           console.log(`\n[skills] 执行 skill 时出错: ${err.message}\n`);
-        });
+        })
+        .finally(() => ctx.ask());
 
       return 'async';
     },
