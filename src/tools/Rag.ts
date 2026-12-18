@@ -6,6 +6,16 @@ import { embed } from '../rag/embedder';
 import { chunkDocument } from '../rag/chunker';
 import { hybridSearch } from '../rag/search';
 
+const DEFAULT_TOP_K = 5;
+const MAX_TOP_K = 20;
+
+// top_k 由模型传入，需要限制为合理的正整数，否则负数、小数或超大值会导致异常检索。
+function clampTopK(top_k?: number): number {
+  const k = Math.trunc(Number(top_k));
+  if (!Number.isFinite(k) || k < 1) return DEFAULT_TOP_K;
+  return Math.min(k, MAX_TOP_K);
+}
+
 export type RagIngestToolParams = {
   path: string;
 };
@@ -56,7 +66,7 @@ export async function searchRagDocument(
   top_k?: number,
 ): Promise<string> {
   if (vectorStore.size() === 0) return '知识库为空，请先使用 rag_ingest 导入文档。';
-  const results = await hybridSearch(vectorStore, embedFn, query, top_k || 5);
+  const results = await hybridSearch(vectorStore, embedFn, query, clampTopK(top_k));
   if (results.length === 0) return `没有找到与 "${query}" 相关的内容。`;
   return results
     .map(
