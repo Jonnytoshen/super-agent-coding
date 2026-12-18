@@ -19,6 +19,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "continue": "tsx src/index.ts --continue",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "lint:cache": "eslint . --cache",
