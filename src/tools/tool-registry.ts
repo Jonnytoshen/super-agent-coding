@@ -2,7 +2,7 @@ import { jsonSchema } from 'ai';
 import type { SafeAny } from '../types';
 import { type MCPClient } from './mcp-client';
 
-export interface ToolDefinition {
+export interface ToolDefinition<ExecuteParams = SafeAny, ExecuteResult = SafeAny> {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
@@ -23,7 +23,7 @@ export interface ToolDefinition {
   searchHint?: string;
 
   // 执行函数，输入参数已被验证为 parameters 定义的格式
-  execute: (input: SafeAny) => Promise<unknown>;
+  execute: (input: ExecuteParams) => Promise<ExecuteResult>;
 }
 
 const DEFAULT_MAX_RESULT_CHARS = 3000;

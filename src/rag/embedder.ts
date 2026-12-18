@@ -1,0 +1,119 @@
+/**
+ * Embedding——把文本变成向量
+ *
+ * Embedding 是 RAG 管线里最"神奇"的一步：一段中文文本进去，一串浮点数出来。这串数字编码了文本的语义
+ * 信息——意思相近的文本，向量之间的夹角（cosine similarity）更小。
+ *
+ * 推荐的 embedding 模型：
+ *
+ * - OpenAI `text-embedding-3-small`（快速上手）
+ * - Gemini Embedding 2（全能型，文本、图片、音频、视频都支持）
+ * - Voyage-3-large（代码场景适用）
+ * - DashScope `text-embedding-v3`（中文表现优秀）
+ */
+const DIMS = 128;
+
+export type EmbeddingFn = (texts: string[]) => Promise<number[][]>;
+
+export function createMockEmbedder(): EmbeddingFn {
+  return (texts: string[]) => Promise.resolve(texts.map(mockEmbed));
+}
+
+function mockEmbed(text: string): number[] {
+  const vec: number[] = new Array(DIMS).fill(0);
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    vec[i % DIMS] += code;
+    vec[(i * 7 + 13) % DIMS] += code * 0.3;
+  }
+  const norm = Math.sqrt(vec.reduce((s, v) => s + v * v, 0)) || 1;
+  return vec.map((v) => v / norm);
+}
+
+/**
+ * 创建 DashScope 的 Embedding 函数
+ *
+ * @param baseURL DashScope API 基础 URL
+ * @param apiKey DashScope API Key
+ * @returns Embedding 函数
+ */
+export function createDashScopeEmbedder(baseURL: string, apiKey: string): EmbeddingFn {
+  return async (texts: string[]) => {
+    const resp = await fetch(baseURL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'text-embedding-v3',
+        input: texts,
+        dimensions: DIMS,
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Embedding API error: ${resp.status} ${await resp.text()}`);
+    }
+    const data = (await resp.json()) as { data: Array<{ embedding: number[] }> };
+    return data.data.map((d) => d.embedding);
+  };
+}
+
+/**
+ * **Embedding** 缓存是一个容易忽略但很重要的优化。同一段文本 + 同一个模型，生成的向量是确定性的，
+ * 重复调 API 纯属浪费钱。
+ * 先查缓存，只对没见过的文本调 API。导入一个大文档时，如果有几个 chunk 内容相同（比如重复出现的免责声明），
+ * 缓存能省掉重复的 API 调用。
+ */
+const embedCache = new Map<string, number[]>();
+
+/**
+ * 包装 Embedding 函数，先查缓存再调用实际的 Embedding API
+ * @param fn 实际的 Embedding 函数
+ * @param texts 待生成向量的文本数组
+ * @returns 文本对应的向量数组
+ */
+export async function embed(fn: EmbeddingFn, texts: string[]): Promise<number[][]> {
+  const results: number[][] = new Array(texts.length);
+  const uncached: { idx: number; text: string }[] = [];
+
+  for (let i = 0; i < texts.length; i++) {
+    const cached = embedCache.get(texts[i]);
+    if (cached) {
+      results[i] = cached;
+    } else {
+      uncached.push({ idx: i, text: texts[i] });
+    }
+  }
+
+  if (uncached.length > 0) {
+    const vectors = await fn(uncached.map((u) => u.text));
+    for (let i = 0; i < uncached.length; i++) {
+      results[uncached[i].idx] = vectors[i];
+      embedCache.set(uncached[i].text, vectors[i]);
+    }
+  }
+
+  return results;
+}
+
+/**
+ * 计算两个向量的余弦相似度
+ * **Cosine Similarity**(余弦相似度) 是比较两个向量"有多像"的标准方法——两个向量方向越接近，值越接近 1, 越不相似则越接近 -1。
+ * @param a 第一个向量
+ * @param b 第二个向量
+ * @returns 两个向量的余弦相似度
+ */
+export function cosineSimilarity(a: number[], b: number[]): number {
+  let dot = 0,
+    normA = 0,
+    normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB) || 1);
+}
+
+export { DIMS };

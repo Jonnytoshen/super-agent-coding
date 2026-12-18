@@ -1,5 +1,5 @@
 /**
- * Mock Model v0.11
+ * Mock Model v0.12
  *
  * 模拟模型实现，主要用于开发和测试。
  * 这个模型不会调用真实的 LLM，而是根据输入 prompt 做一些简单的规则判断，返回模拟的输出。
@@ -85,15 +85,10 @@ function makeUsage(prompt: LanguageModelV4Prompt, outputChars = 80): LanguageMod
 
 const TEXT_RESPONSES: Record<string, string> = {
   default:
-    '你好！我是 Super Agent v0.11——记忆库现在带 BM25 搜索、写入校验和 lint 体检。试试 "lint 记忆" 看看哪些记忆该清了。',
-  greeting:
-    '你好！我是 Super Agent v0.11，已经升级了记忆维护机制 :) 你可以让我搜记忆、lint 记忆、或者带验证地保存新记忆。',
+    '你好！我是 Super Agent v0.12。我现在有知识库了——试试 "上次部署出了什么问题？" 看看 RAG 效果。',
+  greeting: '你好！我是 Super Agent v0.12，已经加载了知识库 :) 直接问我项目相关的问题吧。',
   memorySaved: '好的，我已经把这条信息存到记忆里了。下次你重新打开对话，我还会记得这件事。',
   memoryRecalled: '让我查一下记忆...',
-  lintFinished:
-    '记忆库 lint 跑完了，详细情况看上面的报告。建议清理掉那些路径已经不存在的条目，或者把同名的合并一下。',
-  dreamFinished:
-    '记忆整理完成！这次做了以下操作：\n\n- 删除了 old-build-config（webpack.config.js 已不存在，854 天没读过）\n- 删除了 deploy-process-2（与 deploy-process 重名的早期版本）\n- 保留了 legacy-auth-module（路径过期但内容可能还有参考价值，建议手动更新）\n- 保留了 deploy-process（路径需要更新但部署流程本身还有用）\n- typescript-preference 健康，无需处理\n\n记忆库从 5 条精简到 3 条。',
 };
 
 interface ToolCallIntent {
@@ -266,6 +261,33 @@ function detectToolIntent(prompt: LanguageModelV4Prompt): ToolCallIntent | null 
     return { toolName: 'memory', args: { action: 'search', query } };
   }
 
+  // RAG tool — ingest intent
+  if (
+    (text.includes('导入') || text.includes('ingest')) &&
+    (text.includes('文档') || text.includes('.md')) &&
+    !hasToolResults(prompt)
+  ) {
+    const pathMatch = text.match(/([\w/.-]+\.md)/);
+    const path = pathMatch ? pathMatch[1] : 'docs/deployment-guide.md';
+    return { toolName: 'rag_ingest', args: { path } };
+  }
+
+  // RAG tool — search intent
+  if (
+    !hasToolResults(prompt) &&
+    (text.includes('部署') ||
+      text.includes('deploy') ||
+      text.includes('事故') ||
+      text.includes('回滚') ||
+      text.includes('监控') ||
+      text.includes('迁移') ||
+      text.includes('知识库') ||
+      text.includes('搜索知识') ||
+      text.includes('查资料'))
+  ) {
+    return { toolName: 'rag_search', args: { query: text } };
+  }
+
   // 如果刚刚 tool_search 返回了结果，现在要调用发现的工具
   if (hasToolResults(prompt) && wasToolSearchCalled(prompt)) {
     if (toolResults.includes('list_issues') || toolResults.includes('mcp__github')) {
@@ -390,6 +412,21 @@ function pickTextResponse(prompt: LanguageModelV4Prompt): string {
     }
     if (combined.includes('记忆列表') || combined.includes('条记忆')) {
       return `这是你目前的记忆：\n${combined}`;
+    }
+
+    // RAG tool responses
+    if (combined.includes('已导入') && combined.includes('文档片段')) {
+      return `文档已导入知识库。${combined}`;
+    }
+    if (combined.includes('综合分') || combined.includes('来源:')) {
+      return `根据知识库的检索结果：\n\n${combined}`;
+    }
+    if (combined.includes('知识库为空')) {
+      return combined;
+    }
+
+    if (combined.includes('搜索结果') || combined.includes('没有找到')) {
+      return combined;
     }
 
     if (combined.includes('[DIR]') || combined.includes('[FILE]')) {

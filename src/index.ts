@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import CliTable3 from 'cli-table3';
 import ora from 'ora';
-import { DEEPSEEK_API_KEY, GITHUB_PERSONAL_ACCESS_TOKEN } from './config';
+import { config, DEEPSEEK_API_KEY, GITHUB_PERSONAL_ACCESS_TOKEN } from './config';
 import { MCPClient, ToolRegistry, tools } from './tools';
 import { agentLoop } from './agent/loop';
 import { VERSION } from './version';
@@ -28,6 +28,11 @@ import { MemoryStore } from './memory/store';
 import { createMemoryTool } from './tools/Memory';
 import { memoryCommands } from './commands/memory';
 import { dreamCommands } from './commands/dream';
+import { memoryContext, ragContext } from './context/prompt-pipes';
+import { BasicVectorStore, SqliteVectorStore } from './rag/store';
+import { createDashScopeEmbedder, createMockEmbedder } from './rag/embedder';
+import { createRagTools } from './tools/Rag';
+import { ragCommands } from './commands/rag';
 
 // 创建 OpenAI 实例
 const deepseek = createOpenAI({
@@ -46,6 +51,19 @@ registry.register(...tools, ToolSearch(registry)); // ToolSearch 需要访问 re
 const memoryStore = new MemoryStore('.');
 memoryStore.init();
 registry.register(createMemoryTool(memoryStore));
+
+// ---- Init VectorStore and register RagTools ----
+const vectorStore =
+  config.ragStoreMode === 'sqlite'
+    ? new SqliteVectorStore(config.ragStorePath)
+    : new BasicVectorStore();
+const dashscopeBaseURL = config.dashscope.baseURL;
+const dashscopeApiKey = config.dashscope.apiKey;
+const embedFn =
+  dashscopeBaseURL && dashscopeApiKey
+    ? createDashScopeEmbedder(dashscopeBaseURL, dashscopeApiKey)
+    : createMockEmbedder();
+registry.register(...createRagTools(vectorStore, embedFn));
 
 async function connectMCP() {
   let canSpawn = true;
@@ -116,6 +134,7 @@ const dispatch = createDispatcher([
   ...debugCommands,
   ...memoryCommands,
   ...dreamCommands,
+  ...ragCommands,
 ]);
 
 async function main() {
@@ -156,7 +175,8 @@ async function main() {
     .pipe('coreRules', coreRules())
     .pipe('toolGuide', toolGuide())
     .pipe('deferredTools', deferredTools())
-    .pipe('memoryContext', () => memoryStore.buildPromptSection())
+    .pipe('memoryContext', memoryContext(memoryStore))
+    .pipe('ragContext', ragContext(vectorStore))
     .pipe('sessionContext', sessionContext());
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -202,6 +222,7 @@ async function main() {
         tokenTracker,
         sessionStore,
         memoryStore,
+        vectorStore,
         model,
         makePromptCtx,
         ask,
@@ -258,18 +279,18 @@ async function main() {
 
   console.log(`Super Agent v${VERSION} — Cache & Cost (type "exit" to quit)`);
   console.log('快捷命令：');
-  console.log('  /context        — 终端里看 context 占用矩阵（参考 Claude Code）');
-  console.log('  /usage          — 累计 token 用量、cache 命中率、节省金额');
-  console.log('  /compact        — 立即执行 microcompact 与 LLM 摘要压缩');
-  console.log('  /cache off      — 关闭 cache 模拟，对比开 vs 关的成本差');
-  console.log('  /cache on       — 重新开启 cache 模拟');
-  console.log('  /memory         — 查看所有记忆');
-  console.log('  /memory search  — 搜索记忆');
-  console.log('  /memory lint    — 扫描记忆库');
-  console.log('  /dream          — 记忆整理（lint → 清理 → 合并 → 报告）');
-  console.log('  /status         — 当前消息数和 token 估算');
-  console.log('');
-  console.log(`  已加载 ${memoryStore.list().length} 条历史记忆`);
+  console.log('  /context             — 终端里看 context 占用矩阵（参考 Claude Code）');
+  console.log('  /usage               — 累计 token 用量、cache 命中率、节省金额');
+  console.log('  /compact             — 立即执行 microcompact 与 LLM 摘要压缩');
+  console.log('  /cache off           — 关闭 cache 模拟，对比开 vs 关的成本差');
+  console.log('  /cache on            — 重新开启 cache 模拟');
+  console.log('  /memory              — 查看所有记忆');
+  console.log('  /memory search       — 搜索记忆');
+  console.log('  /memory lint         — 扫描记忆库');
+  console.log('  /dream               — 记忆整理（lint → 清理 → 合并 → 报告）');
+  console.log('  /rag                 — 查看知识库状态');
+  console.log('  /rag ingest <path>   — 导入文档到知识库');
+  console.log('  /status              — 当前消息数和 token 估算');
   console.log('');
 
   ask();
