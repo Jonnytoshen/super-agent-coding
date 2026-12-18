@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.12.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.11.0...v0.12.0) (2026-12-18)
+
+### Features
+
+- **rag:** add RAG knowledge base with hybrid search ([446c67a](https://github.com/Jonnytoshen/super-agent-coding/commit/446c67a5972bece8602788d9f1a30eff46a19623))
+
+### Bug Fixes
+
+- **config:** ignore env placeholders and validate RAG_STORE_MODE ([244828c](https://github.com/Jonnytoshen/super-agent-coding/commit/244828ca1bee2cc36bd6c19452b6c8a9a53f09a4))
+- **mock-model:** restore lint and dream responses ([8400534](https://github.com/Jonnytoshen/super-agent-coding/commit/8400534c8e1ed632f930d9e7a12a7480f48eb2ad))
+- **rag:** allow re-importing documents in sqlite store ([a241727](https://github.com/Jonnytoshen/super-agent-coding/commit/a2417273032685f1fc3ed4d9450897bef2c9b95a))
+- **rag:** allow re-importing documents in sqlite store ([5707647](https://github.com/Jonnytoshen/super-agent-coding/commit/5707647aa6c49826e5910c5bc64e1a85cc97eab9))
+- **rag:** batch DashScope embedding requests and add timeout ([c35ff4c](https://github.com/Jonnytoshen/super-agent-coding/commit/c35ff4c4ca33c0fe0f56429f1f9029c0fbb12fe2))
+- **rag:** bound the embedding cache and key it by model ([bc06f06](https://github.com/Jonnytoshen/super-agent-coding/commit/bc06f06c1ec7f58342278898c875f206c0abf05a))
+- **rag:** cap the source list injected into the system prompt ([5e93e59](https://github.com/Jonnytoshen/super-agent-coding/commit/5e93e596c525fc7876b8fd9c687b28cf1e6a12cd))
+- **rag:** clamp rag_search top_k to 1-20 ([8731c75](https://github.com/Jonnytoshen/super-agent-coding/commit/8731c752016b9a4f4285d9cab9a190146f1c248f))
+- **rag:** handle /rag ingest errors and missing tool ([0c846fc](https://github.com/Jonnytoshen/super-agent-coding/commit/0c846fc5c2ebe751b7d679a0cf609e54e2d0d261))
+- **rag:** keep chunk indices contiguous ([9d7df1d](https://github.com/Jonnytoshen/super-agent-coding/commit/9d7df1d4641454b609de01622957b82532d1c840))
+- **rag:** keep chunk indices contiguous ([706cd85](https://github.com/Jonnytoshen/super-agent-coding/commit/706cd855174ef5e2684b46513d18847c94322e0f))
+- **rag:** replace a source's chunks on re-import ([25cd0c1](https://github.com/Jonnytoshen/super-agent-coding/commit/25cd0c150d803458f03f8daa5c5ca3df6a454f98))
+- **rag:** restore Chinese keyword matching and score calibration ([2a6098b](https://github.com/Jonnytoshen/super-agent-coding/commit/2a6098bf90f9b718766a86b2a4b40c4257babb17))
+- **rag:** restore Chinese keyword matching and score calibration ([81830d6](https://github.com/Jonnytoshen/super-agent-coding/commit/81830d6bc9814f1d9e144f0df4dfdf62e8eff7dc))
+- **rag:** share hybridSearch, precompute BM25 and fix min-max ties ([a1e9fa3](https://github.com/Jonnytoshen/super-agent-coding/commit/a1e9fa31df3dc20e8cd90e810014b11213e4e9f5))
+- **rag:** use cosine vec table and track the embedding model ([0332cfc](https://github.com/Jonnytoshen/super-agent-coding/commit/0332cfc677ba37ce6e0886934e3e7a87373a2df4))
+
+### Performance Improvements
+
+- **rag:** prepare sqlite write statements once ([4ce655e](https://github.com/Jonnytoshen/super-agent-coding/commit/4ce655e1769324e59fe15ef67d597dde078984c6))
+- **rag:** stop parsing unused embeddings in search results ([5b31fae](https://github.com/Jonnytoshen/super-agent-coding/commit/5b31faec06858428dba3c096e82d1a2b02c517b0))
+
+### Reverts
+
+- **rag:** revert follow-up RAG fixes ([42098d9](https://github.com/Jonnytoshen/super-agent-coding/commit/42098d9757e19d156c75afc209dd638ab7e302aa))
+
 ## [0.11.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.10.0...v0.11.0) (2026-12-16)
 
 ### Features
