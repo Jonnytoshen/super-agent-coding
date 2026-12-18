@@ -11,6 +11,7 @@ Step-by-step hands-on training in AI agent development.
 - 会话持久化与恢复
 - 跨会话记忆：Markdown 记忆文件、`memory` 工具与 `/memory` / `/dream` 命令，支持 BM25 搜索与 lint 体检
 - 检索增强生成（RAG）：文档分块与 Embedding、向量 + 关键词混合检索、内存 / SQLite 知识库
+- Skills：从 `.skills/` 目录渐进式加载技能，按需激活并注入 System Prompt
 - GitHub MCP 动态工具注册与 `tool_search` 延迟加载
 
 默认使用 DeepSeek 模型；未配置 `DEEPSEEK_API_KEY` 时自动回退到本地 Mock 模型，便于离线演练。
@@ -27,7 +28,8 @@ Step-by-step hands-on training in AI agent development.
 - Context 防线：Token 估算与追踪、超大工具结果截断、TTL 清理；达到窗口 75% 时自动压缩（microcompact + LLM 摘要）
 - 跨会话记忆：`memory` 工具支持 save / list / search / read / delete / lint；搜索按 BM25 排序，记忆保存在 `.memory/`，新会话自动加载并注入 System Prompt
 - RAG 知识库：`rag_ingest` / `rag_search` 工具与 `/rag` 命令，支持文档分块、DashScope / Mock Embedding、向量 + 关键词混合检索与 MMR 去重；默认内存存储，也可切换为 SQLite（sqlite-vec + FTS5）
-- System Prompt 由 PromptBuilder 按模块组装（核心规则、工具说明、延迟工具列表、记忆上下文、知识库上下文、会话上下文）
+- Skills：启动时只加载每个 skill 的 front matter（名称 / 描述 / 适用场景），用 `/skill load <name>` 或 `/<skill-name>` 激活后才把全文注入 System Prompt
+- System Prompt 由 PromptBuilder 按模块组装（核心规则、工具说明、延迟工具列表、记忆上下文、知识库上下文、Skill 上下文、会话上下文）
 - Prompt cache 与成本追踪：按步统计 input / output / cache read / cache write，估算模型成本，`/usage` 查看累计与节省金额
 - 无 API Key 时自动切换 Mock 模型，支持工具调用、并发、重试、死循环、cache，以及记忆搜索 / lint / dream 与 RAG 导入 / 搜索流程模拟
 
@@ -55,7 +57,8 @@ Step-by-step hands-on training in AI agent development.
 │   │   ├── debug.ts             # /sim、/defend、/status、/cache
 │   │   ├── dream.ts             # /dream 记忆整理
 │   │   ├── memory.ts            # /memory、/memory search、/memory lint
-│   │   └── rag.ts               # /rag、/rag ingest
+│   │   ├── rag.ts               # /rag、/rag ingest
+│   │   └── skill.ts             # /skill 与 /<skill-name>
 │   ├── mock-model.ts            # 本地 Mock 模型与 cache 模拟
 │   ├── config.ts                # 环境变量
 │   ├── version.ts               # 版本号
@@ -70,6 +73,8 @@ Step-by-step hands-on training in AI agent development.
 │   │   └── tracker.ts           # token 用量与成本统计
 │   ├── session/
 │   │   └── store.ts             # 会话 JSONL 持久化
+│   ├── skills/
+│   │   └── loader.ts            # 解析 .skills/*/SKILL.md 并生成 prompt 段落
 │   ├── memory/
 │   │   ├── store.ts             # 记忆存储（Markdown 文件与 MEMORY.md 索引）
 │   │   ├── search.ts            # BM25 分词与相关性排序
@@ -166,6 +171,10 @@ pnpm start
 | `/dream`                   | 记忆整理：lint 扫描 → 清理 / 合并 / 更新 → 输出报告（使用当前模型）            |
 | `/rag`                     | 查看知识库片段数与来源文档                                                     |
 | `/rag ingest <路径>`       | 导入文档到知识库（分块 → Embedding → 写入当前存储）                            |
+| `/skill`、`/skill list`    | 列出 `.skills/` 下可用的 skill 及激活状态                                      |
+| `/skill load <name>`       | 激活指定 skill，其全文注入 System Prompt                                       |
+| `/skill unload <name>`     | 卸载指定 skill                                                                 |
+| `/<skill-name> [指令]`     | 激活 skill 并立即触发一轮执行，可附带额外指令                                  |
 | `/status`                  | 输出当前消息数与 token 估算                                                    |
 | `/exit`、`exit` 或直接回车 | 退出 CLI                                                                       |
 
@@ -263,6 +272,26 @@ Mock 模型只识别预设的触发词和少量简单模式；除这些场景外
 - `/rag` 查看知识库片段数与来源；`/rag ingest <路径>` 异步导入文档并打印结果。可自行准备 Markdown 文档作为语料，导入后即可演练事故复盘、回滚流程等检索场景
 - 提示：未配置 DashScope 时使用 Mock Embedder，离线演示的向量相关性主要来自字符分布；需要语义检索时请配置 DashScope
 
+## Skills 技能系统
+
+- skill 放在项目根目录的 `.skills/<skill-name>/SKILL.md`（该目录已在 `.gitignore` 中忽略），支持符号链接目录；目录名即 skill 名称
+- `SKILL.md` 以 YAML front matter 开头：`description`（必填，字符串）、`when_to_use`（可选，字符串），其后为 skill 正文。缺少 `description` 或字段类型不合法的 skill 会被跳过并打印警告，不影响启动；`---js` 形式的 front matter 会被拒绝
+- 渐进式加载：
+  - Level 1：启动时只读取 front matter，未激活的 skill 仅以「名称 — 描述（适用场景）」列入 System Prompt
+  - Level 2：`/skill load <name>` 或 `/<skill-name>` 激活后，正文才注入 System Prompt（超过 20,000 字符会截断），并附带 skill 目录路径
+  - Level 3：skill 目录下的参考文件由 Agent 按需用 `read_file` 读取
+- 注入 System Prompt 的名称、描述与适用场景会折叠换行并截断到 200 字符，避免 skill 元数据伪造 prompt 段落
+- 与内置命令同名的 skill（如 `memory`）启动时会给出警告，`/<name>` 仍走内置命令，只能通过 `/skill load` 激活
+- 激活状态仅保存在当前进程中，重启后需重新激活；`/context` 的 Skills 分类按注入的 skill 段落估算 token
+- 示例：
+
+  ```text
+  .skills/
+  └── code-review/
+      ├── SKILL.md          # ---\ndescription: 审查代码变更\nwhen_to_use: 提交前自查\n---\n...
+      └── checklist.md      # 参考文件
+  ```
+
 ## 内置工具一览
 
 | 工具名           | 作用                                                          | 并发安全 | 只读 |
@@ -314,6 +343,7 @@ Mock 模型只识别预设的触发词和少量简单模式；除这些场景外
 | `pnpm start`         | 启动 CLI Agent                         |
 | `pnpm dev`           | 监听模式启动                           |
 | `pnpm continue`      | 恢复上一次会话（`--continue`）         |
+| `pnpm test`          | 运行 `src/**/*.test.ts`（node:test）   |
 | `pnpm lint`          | 执行 ESLint 检查                       |
 | `pnpm lint:fix`      | 自动修复可修复问题                     |
 | `pnpm lint:cache`    | 使用缓存执行 ESLint                    |
