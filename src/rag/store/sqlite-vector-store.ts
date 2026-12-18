@@ -43,6 +43,9 @@ type FTS5ChunkEntity = {
   rank: number;
 };
 
+// chunks_fts 的 text 列存的是 tokenize() 后的文本而非原文；旧库需要按版本重建一次索引。
+const FTS_INDEX_VERSION = 1;
+
 export class SqliteVectorStore implements VectorStore {
   private db: Database.Database;
   private replaceChunk: (chunk: Chunk, embedding: number[]) => void;
@@ -51,6 +54,7 @@ export class SqliteVectorStore implements VectorStore {
     this.db = new Database(dbPath);
     sqliteVec.load(this.db); // 加载向量搜索扩展
     this.createTables();
+    this.migrateFtsIndex();
     // chunks_vec 是 vec0 虚拟表，不支持 INSERT OR REPLACE 的主键冲突处理——
     // 重复导入同一文档会直接抛 UNIQUE constraint failed。因此这里统一走
     // 「先删旧行，再插新行」的事务：既避免主键冲突，也保证三张表同步更新。
@@ -83,6 +87,30 @@ export class SqliteVectorStore implements VectorStore {
     `);
   }
 
+  /**
+   * 旧版 chunks_fts 直接索引了原文：FTS5 的 unicode61 tokenizer 会把一整句没有空格的
+   * 中文当作一个 token，自然语言查询因此返回 0 条。升级后必须用 tokenize() 后的文本
+   * 重建一次 FTS 索引；用 SQLite 的 user_version 记录格式版本，避免每次启动都全量重建。
+   */
+  private migrateFtsIndex(): void {
+    const version = this.db.pragma('user_version', { simple: true }) as number;
+    if (version >= FTS_INDEX_VERSION) return;
+
+    const rows = this.db.prepare('SELECT id, text, source FROM chunks').all() as Array<
+      Pick<ChunkEntity, 'id' | 'text' | 'source'>
+    >;
+
+    const rebuild = this.db.transaction(() => {
+      this.db.exec('DELETE FROM chunks_fts');
+      const insert = this.db.prepare('INSERT INTO chunks_fts (id, text, source) VALUES (?, ?, ?)');
+      for (const row of rows) {
+        insert.run(row.id, tokenize(row.text).join(' '), row.source);
+      }
+      this.db.pragma(`user_version = ${FTS_INDEX_VERSION}`);
+    });
+    rebuild();
+  }
+
   add(chunk: Chunk, embedding: number[]): void {
     this.replaceChunk(chunk, embedding);
   }
@@ -111,9 +139,12 @@ export class SqliteVectorStore implements VectorStore {
       )
       .run(chunk.id, Buffer.from(new Float32Array(embedding).buffer));
 
+    // FTS5 unicode61 会把一整段连续中文当作一个 token，所以 chunks_fts 里存的是
+    // tokenize() 后、以空格分隔的词，和 keywordSearch 的查询分词保持同一口径。
+    // 原文仍然保存在 chunks 表中，展示和向量化都继续使用原文。
     this.db
       .prepare('INSERT INTO chunks_fts (id, text, source) VALUES (?, ?, ?)')
-      .run(chunk.id, chunk.text, chunk.source);
+      .run(chunk.id, tokenize(chunk.text).join(' '), chunk.source);
   }
 
   addBatch(items: Array<{ chunk: Chunk; embedding: number[] }>): void {
