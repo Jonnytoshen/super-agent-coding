@@ -3,6 +3,8 @@ import type { Chunk, StoredChunk } from '../chunker';
 export interface VectorStore {
   add(chunk: Chunk, embedding: number[]): void;
   addBatch(items: Array<{ chunk: Chunk; embedding: number[] }>): void;
+  /** 原子地用 items 替换某个来源下的全部 chunk，避免重新导入后残留旧片段。 */
+  replaceSource(source: string, items: Array<{ chunk: Chunk; embedding: number[] }>): void;
   size(): number;
   clear(): void;
   sources(): string[];
