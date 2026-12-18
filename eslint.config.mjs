@@ -73,6 +73,14 @@ export default tseslint.config(
     },
   },
 
+  // ── 测试文件（node:test 的 describe/it 返回 Promise，无需 await） ───────────
+  {
+    files: ['src/**/*.test.ts'],
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'off',
+    },
+  },
+
   // ── Prettier 兼容（必须放最后，覆盖所有格式化相关规则） ─────────────────────
   prettierConfig,
 );
