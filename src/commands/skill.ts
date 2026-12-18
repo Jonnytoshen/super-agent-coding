@@ -12,10 +12,32 @@ import type { SkillLoader } from '../skills/loader';
 import type { CommandHandler } from './command';
 import { agentLoop } from '../agent/loop';
 
+// 内置命令优先匹配，同名 skill 只能通过 /skill load 激活。
+const BUILTIN_COMMANDS = new Set([
+  'context',
+  'usage',
+  'compact',
+  'cache',
+  'sim',
+  'defend',
+  'status',
+  'dream',
+  'memory',
+  'rag',
+  'skill',
+  'exit',
+]);
+
 export function createSkillCommands(
   skillLoader: SkillLoader,
   activeSkills: Set<string>,
 ): CommandHandler[] {
+  for (const s of skillLoader.list()) {
+    if (BUILTIN_COMMANDS.has(s.name)) {
+      console.warn(`[skills] ${s.name} 与内置命令 /${s.name} 同名，/${s.name} 不会触发该 skill`);
+    }
+  }
+
   return [
     // /skill list
     (cmd) => {
