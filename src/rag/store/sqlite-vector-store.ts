@@ -36,11 +36,19 @@ type FTS5ChunkEntity = {
   rank: number;
 };
 
-// chunks_fts 的 text 列存的是 tokenize() 后的文本而非原文；旧库需要按版本重建一次索引。
-const FTS_INDEX_VERSION = 1;
+// v1: chunks_fts 存 tokenize() 后的文本而非原文；v2: chunks_vec 改用 cosine 距离。
+// 两者都需要用 chunks 表重建索引，旧库按版号迁移一次。
+const SCHEMA_VERSION = 2;
+
+const CREATE_VEC_TABLE = `
+  CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(
+    id TEXT PRIMARY KEY,
+    embedding FLOAT[128] distance_metric=cosine
+  )`;
 
 export class SqliteVectorStore implements VectorStore {
   private db: Database.Database;
+  private model: string;
   private stmts: {
     deleteChunk: Database.Statement;
     deleteVec: Database.Statement;
@@ -50,11 +58,17 @@ export class SqliteVectorStore implements VectorStore {
     insertFts: Database.Statement;
   };
 
-  constructor(dbPath: string = '.knowledge.db') {
+  /**
+   * @param dbPath 数据库文件路径
+   * @param model 生成向量的 embedding 模型名；已有数据的库用不同模型打开时直接报错，避免混用不兼容的向量。
+   */
+  constructor(dbPath: string = '.knowledge.db', model: string = 'text-embedding-v3') {
     this.db = new Database(dbPath);
+    this.model = model;
     sqliteVec.load(this.db); // 加载向量搜索扩展
     this.createTables();
-    this.migrateFtsIndex();
+    this.migrateIndexes();
+    this.assertModel();
     this.stmts = this.prepareWriteStatements();
   }
 
@@ -66,8 +80,8 @@ export class SqliteVectorStore implements VectorStore {
       deleteVec: db.prepare('DELETE FROM chunks_vec WHERE id = ?'),
       deleteFts: db.prepare('DELETE FROM chunks_fts WHERE id = ?'),
       insertChunk: db.prepare(
-        `INSERT INTO chunks (id, text, source, chunk_index, embedding, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO chunks (id, text, source, chunk_index, embedding, model, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       ),
       insertVec: db.prepare('INSERT INTO chunks_vec (id, embedding) VALUES (?, ?)'),
       insertFts: db.prepare('INSERT INTO chunks_fts (id, text, source) VALUES (?, ?, ?)'),
@@ -86,10 +100,12 @@ export class SqliteVectorStore implements VectorStore {
         updated_at INTEGER NOT NULL
       );
 
-      CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(
-        id TEXT PRIMARY KEY,
-        embedding FLOAT[128]
+      CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       );
+
+      ${CREATE_VEC_TABLE};
 
       CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
         text, id UNINDEXED, source UNINDEXED
@@ -99,26 +115,50 @@ export class SqliteVectorStore implements VectorStore {
 
   /**
    * 旧版 chunks_fts 直接索引了原文：FTS5 的 unicode61 tokenizer 会把一整句没有空格的
-   * 中文当作一个 token，自然语言查询因此返回 0 条。升级后必须用 tokenize() 后的文本
-   * 重建一次 FTS 索引；用 SQLite 的 user_version 记录格式版本，避免每次启动都全量重建。
+   * 中文当作一个 token，自然语言查询因此返回 0 条。旧版 chunks_vec 用的是 vec0 默认的 L2 距离，
+   * 而检索代码按 cosine 相似度解释距离。vec0 不支持 ALTER，只能删表重建；
+   * 用 SQLite 的 user_version 记录版本，避免每次启动都全量重建。
    */
-  private migrateFtsIndex(): void {
+  private migrateIndexes(): void {
     const version = this.db.pragma('user_version', { simple: true }) as number;
-    if (version >= FTS_INDEX_VERSION) return;
+    if (version >= SCHEMA_VERSION) return;
 
-    const rows = this.db.prepare('SELECT id, text, source FROM chunks').all() as Array<
-      Pick<ChunkEntity, 'id' | 'text' | 'source'>
+    const rows = this.db.prepare('SELECT id, text, source, embedding FROM chunks').all() as Array<
+      Pick<ChunkEntity, 'id' | 'text' | 'source' | 'embedding'>
     >;
 
     const rebuild = this.db.transaction(() => {
-      this.db.exec('DELETE FROM chunks_fts');
-      const insert = this.db.prepare('INSERT INTO chunks_fts (id, text, source) VALUES (?, ?, ?)');
+      this.db.exec('DELETE FROM chunks_fts; DROP TABLE chunks_vec;');
+      this.db.exec(CREATE_VEC_TABLE);
+      const insertFts = this.db.prepare(
+        'INSERT INTO chunks_fts (id, text, source) VALUES (?, ?, ?)',
+      );
+      const insertVec = this.db.prepare('INSERT INTO chunks_vec (id, embedding) VALUES (?, ?)');
       for (const row of rows) {
-        insert.run(row.id, tokenize(row.text).join(' '), row.source);
+        insertFts.run(row.id, tokenize(row.text).join(' '), row.source);
+        insertVec.run(
+          row.id,
+          Buffer.from(new Float32Array(JSON.parse(row.embedding) as number[]).buffer),
+        );
       }
-      this.db.pragma(`user_version = ${FTS_INDEX_VERSION}`);
+      this.db.pragma(`user_version = ${SCHEMA_VERSION}`);
     });
     rebuild();
+  }
+
+  private assertModel(): void {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'embedding_model'").get() as
+      | { value: string }
+      | undefined;
+    if (row && row.value !== this.model && this.size() > 0) {
+      throw new Error(
+        `知识库由 embedding 模型 "${row.value}" 生成，当前使用 "${this.model}"，向量不兼容。` +
+          `请切回原模型，或删除数据库文件后重新导入。`,
+      );
+    }
+    this.db
+      .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('embedding_model', ?)")
+      .run(this.model);
   }
 
   add(chunk: Chunk, embedding: number[]): void {
@@ -145,6 +185,7 @@ export class SqliteVectorStore implements VectorStore {
       chunk.source,
       chunk.index,
       JSON.stringify(embedding),
+      this.model,
       now,
     );
     this.stmts.insertVec.run(chunk.id, Buffer.from(new Float32Array(embedding).buffer));
