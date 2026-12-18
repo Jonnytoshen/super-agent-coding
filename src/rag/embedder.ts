@@ -18,10 +18,12 @@ export const MOCK_EMBEDDING_MODEL = 'mock';
 const EMBEDDING_BATCH_SIZE = 10;
 const EMBEDDING_TIMEOUT_MS = 30_000;
 
-export type EmbeddingFn = (texts: string[]) => Promise<number[][]>;
+export type EmbeddingFn = ((texts: string[]) => Promise<number[][]>) & { model?: string };
 
 export function createMockEmbedder(): EmbeddingFn {
-  return (texts: string[]) => Promise.resolve(texts.map(mockEmbed));
+  return Object.assign((texts: string[]) => Promise.resolve(texts.map(mockEmbed)), {
+    model: MOCK_EMBEDDING_MODEL,
+  });
 }
 
 function mockEmbed(text: string): number[] {
@@ -64,13 +66,16 @@ export function createDashScopeEmbedder(baseURL: string, apiKey: string): Embedd
     return [...data.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
   };
 
-  return async (texts: string[]) => {
-    const vectors: number[][] = [];
-    for (let i = 0; i < texts.length; i += EMBEDDING_BATCH_SIZE) {
-      vectors.push(...(await embedBatch(texts.slice(i, i + EMBEDDING_BATCH_SIZE))));
-    }
-    return vectors;
-  };
+  return Object.assign(
+    async (texts: string[]) => {
+      const vectors: number[][] = [];
+      for (let i = 0; i < texts.length; i += EMBEDDING_BATCH_SIZE) {
+        vectors.push(...(await embedBatch(texts.slice(i, i + EMBEDDING_BATCH_SIZE))));
+      }
+      return vectors;
+    },
+    { model: DASHSCOPE_EMBEDDING_MODEL },
+  );
 }
 
 /**
@@ -80,6 +85,27 @@ export function createDashScopeEmbedder(baseURL: string, apiKey: string): Embedd
  * 缓存能省掉重复的 API 调用。
  */
 const embedCache = new Map<string, number[]>();
+const EMBED_CACHE_MAX_ENTRIES = 2000;
+
+function cacheKey(fn: EmbeddingFn, text: string): string {
+  return `${fn.model ?? ''}\0${text}`;
+}
+
+function cacheGet(key: string): number[] | undefined {
+  const hit = embedCache.get(key);
+  if (hit) {
+    embedCache.delete(key); // 重新插入以标记为最近使用
+    embedCache.set(key, hit);
+  }
+  return hit;
+}
+
+function cacheSet(key: string, vector: number[]): void {
+  embedCache.set(key, vector);
+  if (embedCache.size > EMBED_CACHE_MAX_ENTRIES) {
+    embedCache.delete(embedCache.keys().next().value as string); // 淘汰最久未用的条目
+  }
+}
 
 /**
  * 包装 Embedding 函数，先查缓存再调用实际的 Embedding API
@@ -92,7 +118,7 @@ export async function embed(fn: EmbeddingFn, texts: string[]): Promise<number[][
   const uncached: { idx: number; text: string }[] = [];
 
   for (let i = 0; i < texts.length; i++) {
-    const cached = embedCache.get(texts[i]);
+    const cached = cacheGet(cacheKey(fn, texts[i]));
     if (cached) {
       results[i] = cached;
     } else {
@@ -104,7 +130,7 @@ export async function embed(fn: EmbeddingFn, texts: string[]): Promise<number[][
     const vectors = await fn(uncached.map((u) => u.text));
     for (let i = 0; i < uncached.length; i++) {
       results[uncached[i].idx] = vectors[i];
-      embedCache.set(uncached[i].text, vectors[i]);
+      cacheSet(cacheKey(fn, uncached[i].text), vectors[i]);
     }
   }
 
