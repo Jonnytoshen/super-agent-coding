@@ -34,21 +34,17 @@ export function calcCandidateCount(topK: number, total: number): number {
 /**
  * **分词**
  *
- * 英文 / 数字按词切分，中文按单字切分，并统一转为小写。
- *
- * SQLite FTS5 的 unicode61 tokenizer 只按空白与标点切词——一整句没有空格的中文
- * 会被当作一个 token，自然语言提问（例如「上次部署出了什么事故」）永远命中不了。
- * 因此这里采用和 `memory/search.ts` 一致的轻量方案：中文逐字成为 token，SQLite 侧
- * 建索引时也使用本函数的输出，保证索引与查询使用同一套 token 口径。
- * 不引入额外分词依赖的代价是单字召回较杂，交给 BM25 / FTS5 的排序来收敛。
+ * 将文本转换为小写，去掉非字母数字和中文字符，按空格拆分为词数组。
  *
  * @param text 文本
  * @returns 词数组
  */
 export function tokenize(text: string): string[] {
-  const tokens = text.toLowerCase().match(/[a-z0-9_]+|[\u4e00-\u9fff]/g) ?? [];
-  // 单个英文字母 / 数字没有检索价值，直接丢掉；中文单字则本身就是有意义的最小单位。
-  return tokens.filter((token) => token.length > 1 || /[\u4e00-\u9fff]/.test(token));
+  return text
+    .toLowerCase()
+    .replace(/[^\w一-鿿]+/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length > 1);
 }
 
 /**
@@ -92,11 +88,9 @@ export function bm25Score(
  * cosine similarity 的理论范围是 [-1, 1]；BM25 分数的尺度则取决于查询和文档集合。
  * 因此，合并前需要对两路分数分别做变换，再按权重加和。
  *
- * 当前实现对向量候选分数使用 min-max 归一化，对 BM25 分数使用从 0 起算的 sigmoid：
- * 标准 sigmoid 在 0 处等于 0.5，而 BM25 的 0 分表示「完全没有关键词命中」——直接映射
- * 会把所有没命中的 chunk 抬成半命中。因此改用 2 * sigmoid(x) - 1 把 0 锚回 0，
- * 同时保留单调性和 (0, 1) 的值域。min-max 保留候选集内的相对线性差异，但会受极端值
- * 影响；sigmoid 会压缩较大的分数，因此 BM25 分数很大时，候选之间的差异可能变小。
+ * 当前实现对向量候选分数使用 min-max 归一化，对 BM25 分数使用 sigmoid 映射到 (0, 1)。
+ * min-max 保留候选集内的相对线性差异，但会受极端值影响；sigmoid 会压缩较大的分数，
+ * 因此 BM25 分数很大时，候选之间的差异可能变小。
  */
 
 /**
@@ -116,17 +110,15 @@ export function normalizeMinMax(scores: number[]): number[] {
 }
 
 /**
- * **Sigmoid 归一化（0 分不抬分）**
+ * **Sigmoid 归一化**
  *
- * 标准 sigmoid 的 sigmoid(0) = 0.5，而 BM25 的 0 分表示「没有关键词命中」。
- * 直接映射会让所有未命中的候选白拿 0.5 的关键词分；这里用 2 * sigmoid(s) - 1
- * 把 0 锚到 0、把正分映射到 (0, 1)，且保持单调，不改变候选之间的相对顺序。
+ * 将分数通过 sigmoid 映射到 (0, 1)。
  *
  * @param scores 分数数组
  * @returns 归一化后的分数数组
  */
 export function normalizeViaSigmoid(scores: number[]): number[] {
-  return scores.map((s) => Math.max(0, 2 / (1 + Math.exp(-s)) - 1));
+  return scores.map((s) => 1 / (1 + Math.exp(-s)));
 }
 
 /**
