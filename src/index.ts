@@ -30,7 +30,12 @@ import { memoryCommands } from './commands/memory';
 import { dreamCommands } from './commands/dream';
 import { memoryContext, ragContext } from './context/prompt-pipes';
 import { BasicVectorStore, SqliteVectorStore } from './rag/store';
-import { createDashScopeEmbedder, createMockEmbedder } from './rag/embedder';
+import {
+  createDashScopeEmbedder,
+  createMockEmbedder,
+  DASHSCOPE_EMBEDDING_MODEL,
+  MOCK_EMBEDDING_MODEL,
+} from './rag/embedder';
 import { createRagTools } from './tools/Rag';
 import { ragCommands } from './commands/rag';
 
@@ -53,16 +58,16 @@ memoryStore.init();
 registry.register(createMemoryTool(memoryStore));
 
 // ---- Init VectorStore and register RagTools ----
+const { baseURL: dashscopeBaseURL, apiKey: dashscopeApiKey } = config.dashscope;
+const useDashScope = Boolean(dashscopeBaseURL && dashscopeApiKey);
+const embedFn = useDashScope
+  ? createDashScopeEmbedder(dashscopeBaseURL, dashscopeApiKey)
+  : createMockEmbedder();
+const embeddingModel = useDashScope ? DASHSCOPE_EMBEDDING_MODEL : MOCK_EMBEDDING_MODEL;
 const vectorStore =
   config.ragStoreMode === 'sqlite'
-    ? new SqliteVectorStore(config.ragStorePath)
+    ? new SqliteVectorStore(config.ragStorePath, embeddingModel)
     : new BasicVectorStore();
-const dashscopeBaseURL = config.dashscope.baseURL;
-const dashscopeApiKey = config.dashscope.apiKey;
-const embedFn =
-  dashscopeBaseURL && dashscopeApiKey
-    ? createDashScopeEmbedder(dashscopeBaseURL, dashscopeApiKey)
-    : createMockEmbedder();
 registry.register(...createRagTools(vectorStore, embedFn));
 
 async function connectMCP() {

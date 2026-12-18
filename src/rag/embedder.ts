@@ -12,6 +12,8 @@
  * - DashScope `text-embedding-v3`（中文表现优秀）
  */
 const DIMS = 128;
+export const DASHSCOPE_EMBEDDING_MODEL = 'text-embedding-v3';
+export const MOCK_EMBEDDING_MODEL = 'mock';
 // DashScope text-embedding-v3 单次请求最多 10 条输入
 const EMBEDDING_BATCH_SIZE = 10;
 const EMBEDDING_TIMEOUT_MS = 30_000;
@@ -49,7 +51,7 @@ export function createDashScopeEmbedder(baseURL: string, apiKey: string): Embedd
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'text-embedding-v3',
+        model: DASHSCOPE_EMBEDDING_MODEL,
         input: texts,
         dimensions: DIMS,
       }),
