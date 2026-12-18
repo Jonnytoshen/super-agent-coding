@@ -29,7 +29,7 @@ import { createMemoryTool } from './tools/Memory';
 import { memoryCommands } from './commands/memory';
 import { dreamCommands } from './commands/dream';
 import { memoryContext, ragContext } from './context/prompt-pipes';
-import { BasicVectorStore, SqliteVectorStore } from './rag/store';
+import { BasicVectorStore, SqliteVectorStore, type VectorStore } from './rag/store';
 import {
   createDashScopeEmbedder,
   createMockEmbedder,
@@ -64,7 +64,7 @@ const embedFn = useDashScope
   ? createDashScopeEmbedder(dashscopeBaseURL, dashscopeApiKey)
   : createMockEmbedder();
 const embeddingModel = useDashScope ? DASHSCOPE_EMBEDDING_MODEL : MOCK_EMBEDDING_MODEL;
-const vectorStore =
+const vectorStore: VectorStore =
   config.ragStoreMode === 'sqlite'
     ? new SqliteVectorStore(config.ragStorePath, embeddingModel)
     : new BasicVectorStore();
@@ -203,6 +203,7 @@ async function main() {
       if (!trimmed || trimmed === '/exit' || trimmed === 'exit') {
         console.log('Bye!');
         await registry.closeAllMCP();
+        vectorStore.close?.();
         rl.close();
         return;
       }

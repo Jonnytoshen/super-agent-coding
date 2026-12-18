@@ -12,6 +12,7 @@ import * as sqliteVec from 'sqlite-vec';
 import type { VectorStore } from './vector-store';
 import type { Chunk } from '../chunker';
 import { estimateTokens } from '../chunker';
+import { DASHSCOPE_EMBEDDING_MODEL, DIMS } from '../embedder';
 import { tokenize } from '../search';
 
 type ChunkEntity = {
@@ -44,7 +45,7 @@ const SCHEMA_VERSION = 2;
 const CREATE_VEC_TABLE = `
   CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(
     id TEXT PRIMARY KEY,
-    embedding FLOAT[128] distance_metric=cosine
+    embedding FLOAT[${DIMS}] distance_metric=cosine
   )`;
 
 export class SqliteVectorStore implements VectorStore {
@@ -63,7 +64,7 @@ export class SqliteVectorStore implements VectorStore {
    * @param dbPath 数据库文件路径
    * @param model 生成向量的 embedding 模型名；已有数据的库用不同模型打开时直接报错，避免混用不兼容的向量。
    */
-  constructor(dbPath: string = '.knowledge.db', model: string = 'text-embedding-v3') {
+  constructor(dbPath: string = '.knowledge.db', model: string = DASHSCOPE_EMBEDDING_MODEL) {
     this.db = new Database(dbPath);
     this.model = model;
     sqliteVec.load(this.db); // 加载向量搜索扩展
@@ -97,7 +98,7 @@ export class SqliteVectorStore implements VectorStore {
         source TEXT NOT NULL,
         chunk_index INTEGER NOT NULL,
         embedding TEXT NOT NULL,
-        model TEXT NOT NULL DEFAULT 'text-embedding-v3',
+        model TEXT NOT NULL DEFAULT '${DASHSCOPE_EMBEDDING_MODEL}',
         updated_at INTEGER NOT NULL
       );
 
@@ -220,6 +221,10 @@ export class SqliteVectorStore implements VectorStore {
 
   clear(): void {
     this.db.exec('DELETE FROM chunks; DELETE FROM chunks_vec; DELETE FROM chunks_fts;');
+  }
+
+  close(): void {
+    this.db.close();
   }
 
   sources(): string[] {
