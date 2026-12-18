@@ -15,3 +15,6 @@ node_modules
 
 # Ignore SQLite knowledge database file
 /.knowledge.db
+
+# Ignore skills directory
+/.skills

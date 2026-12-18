@@ -1,0 +1,117 @@
+/**
+ * Skill loader for managing and parsing skill definitions from the `.skills` directory.
+ *
+ * 整个 skill 系统最关键的设计——**渐进式加载**:
+ *
+ * - **Level 1** 启动时只加载 frontmatter（name + description + when_to_use，每个 skill 大概 100 token）；
+ * - **Level 2** 用户激活后才加载完整内容；
+ * - **Level 3** skill 目录下的参考文件按需用 Read 工具读取。
+ *
+ * 未激活的 skill 只注入名称和描述（让模型知道还有哪些可以用），激活了才把全文塞进 system prompt。
+ *
+ * 支持了 `when_to_use` 字段——frontmatter 里写上 `when_to_use`，`parseFrontmatter` 会把它解析出来存到
+ * `SkillDefinition.whenToUse`。在 `buildPromptSection` 列出未激活 skill 时，如果有 `whenToUse` 就会
+ * 追加一个 (适用场景: ...) 的提示，模型看到后能更准确地判断什么时候该建议用户激活。
+ */
+import matter from 'gray-matter';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export interface SkillDefinition {
+  name: string;
+  description: string;
+  whenToUse?: string;
+  content: string;
+  dirPath: string;
+}
+
+const SKILLS_DIR = '.skills';
+const SKILL_FILE = 'SKILL.md';
+
+export class SkillLoader {
+  private readonly baseDir: string;
+  private skills = new Map<string, SkillDefinition>();
+
+  constructor(baseDir = '.') {
+    this.baseDir = baseDir;
+  }
+
+  private get skillsDir(): string {
+    return path.join(this.baseDir, SKILLS_DIR);
+  }
+
+  load(): SkillDefinition[] {
+    this.skills.clear();
+    if (!fs.existsSync(this.skillsDir)) return [];
+
+    const entries = fs.readdirSync(this.skillsDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const skillFile = path.join(this.skillsDir, entry.name, SKILL_FILE);
+      if (!fs.existsSync(skillFile)) continue;
+
+      const raw = fs.readFileSync(skillFile, 'utf-8');
+      const parsed = this.parseFrontmatter(raw);
+      if (!parsed) continue;
+
+      const skill: SkillDefinition = {
+        name: entry.name,
+        description: parsed.description,
+        whenToUse: parsed.whenToUse,
+        content: parsed.content,
+        dirPath: path.join(this.skillsDir, entry.name),
+      };
+      this.skills.set(skill.name, skill);
+    }
+
+    return this.list();
+  }
+
+  list(): SkillDefinition[] {
+    return Array.from(this.skills.values());
+  }
+
+  get(name: string): SkillDefinition | undefined {
+    return this.skills.get(name);
+  }
+
+  buildPromptSection(activeSkills: Set<string>): string | null {
+    if (this.skills.size === 0) return null;
+
+    const lines: string[] = [];
+
+    if (activeSkills.size > 0) {
+      for (const name of activeSkills) {
+        const skill = this.skills.get(name);
+        if (!skill) continue;
+        lines.push(`[激活的 Skill: ${skill.name}]`);
+        lines.push(skill.content);
+        lines.push('');
+      }
+    }
+
+    const available = this.list()
+      .filter((s) => !activeSkills.has(s.name))
+      .map((s) => {
+        const hint = s.whenToUse ? ` (适用场景: ${s.whenToUse})` : '';
+        return `  /${s.name} — ${s.description}${hint}`;
+      });
+
+    if (available.length > 0) {
+      lines.push('可用的 Skills（输入 /skill load <name> 激活）：');
+      lines.push(...available);
+    }
+
+    return lines.length > 0 ? lines.join('\n') : null;
+  }
+
+  private parseFrontmatter(raw: string): Omit<SkillDefinition, 'name' | 'dirPath'> | null {
+    const { data, content } = matter(raw);
+
+    return {
+      description: data.description || '',
+      whenToUse: data.when_to_use || undefined,
+      content: content,
+    };
+  }
+}

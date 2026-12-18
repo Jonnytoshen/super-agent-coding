@@ -28,7 +28,7 @@ import { MemoryStore } from './memory/store';
 import { createMemoryTool } from './tools/Memory';
 import { memoryCommands } from './commands/memory';
 import { dreamCommands } from './commands/dream';
-import { memoryContext, ragContext } from './context/prompt-pipes';
+import { memoryContext, ragContext, skillContext } from './context/prompt-pipes';
 import { BasicVectorStore, SqliteVectorStore, type VectorStore } from './rag/store';
 import {
   createDashScopeEmbedder,
@@ -38,6 +38,8 @@ import {
 } from './rag/embedder';
 import { createRagTools } from './tools/Rag';
 import { ragCommands } from './commands/rag';
+import { SkillLoader } from './skills/loader';
+import { createSkillCommands } from './commands/skill';
 
 // 创建 OpenAI 实例
 const deepseek = createOpenAI({
@@ -69,6 +71,11 @@ const vectorStore: VectorStore =
     ? new SqliteVectorStore(config.ragStorePath, embeddingModel)
     : new BasicVectorStore();
 registry.register(...createRagTools(vectorStore, embedFn));
+
+// ---- Init SkillLoader and load skills ----
+const skillLoader = new SkillLoader('.');
+const loadedSkills = skillLoader.load();
+const activeSkills = new Set<string>();
 
 async function connectMCP() {
   let canSpawn = true;
@@ -140,6 +147,7 @@ const dispatch = createDispatcher([
   ...memoryCommands,
   ...dreamCommands,
   ...ragCommands,
+  ...createSkillCommands(skillLoader, activeSkills),
 ]);
 
 async function main() {
@@ -182,6 +190,7 @@ async function main() {
     .pipe('deferredTools', deferredTools())
     .pipe('memoryContext', memoryContext(memoryStore))
     .pipe('ragContext', ragContext(vectorStore))
+    .pipe('skillContext', skillContext(skillLoader, activeSkills))
     .pipe('sessionContext', sessionContext());
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -296,8 +305,19 @@ async function main() {
   console.log('  /dream               — 记忆整理（lint → 清理 → 合并 → 报告）');
   console.log('  /rag                 — 查看知识库状态');
   console.log('  /rag ingest <path>   — 导入文档到知识库');
+  console.log('  /skill               — 查看所有可用的 skill');
+  console.log('  /skill list          — 列出所有可用的 skill');
+  console.log('  /skill load <name>   — 加载指定的 skill');
+  console.log('  /skill unload <name> — 卸载指定的 skill');
+  console.log('  /<skill-name>        — 调用指定的 skill');
   console.log('  /status              — 当前消息数和 token 估算');
   console.log('');
+
+  if (loadedSkills.length > 0) {
+    console.log(`  发现 ${loadedSkills.length} 个 skill：`);
+    for (const s of loadedSkills) console.log(`    /${s.name} — ${s.description}`);
+    console.log('');
+  }
 
   ask();
 }
