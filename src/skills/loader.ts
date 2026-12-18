@@ -68,7 +68,7 @@ export class SkillLoader {
       if (!fs.existsSync(skillFile)) continue;
 
       const raw = fs.readFileSync(skillFile, 'utf-8');
-      const parsed = this.parseFrontmatter(raw);
+      const parsed = this.parseFrontmatter(entry.name, raw);
       if (!parsed) continue;
 
       const skill: SkillDefinition = {
@@ -126,13 +126,25 @@ export class SkillLoader {
     return lines.length > 0 ? lines.join('\n') : null;
   }
 
-  private parseFrontmatter(raw: string): Omit<SkillDefinition, 'name' | 'dirPath'> | null {
+  private parseFrontmatter(
+    name: string,
+    raw: string,
+  ): Omit<SkillDefinition, 'name' | 'dirPath'> | null {
     const { data, content } = matter(raw, MATTER_OPTIONS);
 
+    if (typeof data.description !== 'string' || !data.description.trim()) {
+      console.warn(`[skills] 跳过 ${name}：front matter 缺少字符串类型的 description`);
+      return null;
+    }
+    if (data.when_to_use !== undefined && typeof data.when_to_use !== 'string') {
+      console.warn(`[skills] 跳过 ${name}：when_to_use 必须是字符串`);
+      return null;
+    }
+
     return {
-      description: data.description || '',
+      description: data.description,
       whenToUse: data.when_to_use || undefined,
-      content: content,
+      content,
     };
   }
 }
