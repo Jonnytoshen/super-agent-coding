@@ -1,6 +1,4 @@
 import type { Chunk, StoredChunk } from '../chunker';
-import type { EmbeddingFn } from '../embedder';
-import type { SearchResult } from '../search';
 
 export interface VectorStore {
   add(chunk: Chunk, embedding: number[]): void;
@@ -12,6 +10,6 @@ export interface VectorStore {
     queryEmbedding: number[],
     topK: number,
   ): Array<{ chunk: StoredChunk; score: number }>;
-  keywordSearch(query: string, topK: number): Array<{ chunk: Chunk; score: number }>;
-  hybridSearch(embedFn: EmbeddingFn, query: string, topK: number): Promise<SearchResult[]>;
+  /** score 为非负且越大越相关（BM25）；没有关键词命中的 chunk 不应返回。 */
+  keywordSearch(query: string, topK: number): Array<{ chunk: StoredChunk; score: number }>;
 }

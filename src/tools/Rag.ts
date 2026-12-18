@@ -4,6 +4,7 @@ import type { EmbeddingFn } from '../rag/embedder';
 import type { ToolDefinition } from './tool-registry';
 import { embed } from '../rag/embedder';
 import { chunkDocument } from '../rag/chunker';
+import { hybridSearch } from '../rag/search';
 
 export type RagIngestToolParams = {
   path: string;
@@ -55,7 +56,7 @@ export async function searchRagDocument(
   top_k?: number,
 ): Promise<string> {
   if (vectorStore.size() === 0) return '知识库为空，请先使用 rag_ingest 导入文档。';
-  const results = await vectorStore.hybridSearch(embedFn, query, top_k || 5);
+  const results = await hybridSearch(vectorStore, embedFn, query, top_k || 5);
   if (results.length === 0) return `没有找到与 "${query}" 相关的内容。`;
   return results
     .map(
