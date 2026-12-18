@@ -89,6 +89,10 @@ const TEXT_RESPONSES: Record<string, string> = {
   greeting: '你好！我是 Super Agent v0.12，已经加载了知识库 :) 直接问我项目相关的问题吧。',
   memorySaved: '好的，我已经把这条信息存到记忆里了。下次你重新打开对话，我还会记得这件事。',
   memoryRecalled: '让我查一下记忆...',
+  lintFinished:
+    '记忆库 lint 跑完了，详细情况看上面的报告。建议清理掉那些路径已经不存在的条目，或者把同名的合并一下。',
+  dreamFinished:
+    '记忆整理完成！这次做了以下操作：\n\n- 删除了 old-build-config（webpack.config.js 已不存在，854 天没读过）\n- 删除了 deploy-process-2（与 deploy-process 重名的早期版本）\n- 保留了 legacy-auth-module（路径过期但内容可能还有参考价值，建议手动更新）\n- 保留了 deploy-process（路径需要更新但部署流程本身还有用）\n- typescript-preference 健康，无需处理\n\n记忆库从 5 条精简到 3 条。',
 };
 
 interface ToolCallIntent {
