@@ -74,7 +74,9 @@ export function chunkDocument(source: string, text: string): Chunk[] {
   }
 
   if (current.trim()) {
-    chunks.push(makeChunk(source, current.trim(), idx + 1));
+    // 前面每个 chunk 都是用 idx++ 分配连续编号，最后一块也必须用当前的 idx——
+    // 用 idx + 1 会让最后一个 chunk 的 index（以及基于它的 id）跳号。
+    chunks.push(makeChunk(source, current.trim(), idx));
   }
 
   return chunks;
