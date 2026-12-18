@@ -10,7 +10,8 @@
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import type { VectorStore } from './vector-store';
-import type { Chunk, StoredChunk } from '../chunker';
+import type { Chunk } from '../chunker';
+import { estimateTokens } from '../chunker';
 import { tokenize } from '../search';
 
 type ChunkEntity = {
@@ -23,18 +24,18 @@ type ChunkEntity = {
   updated_at: number;
 };
 
-type VecChunkEntity = {
-  id: string;
-  embedding: Float32Array;
-  distance: number;
-};
+type ChunkRow = Pick<ChunkEntity, 'id' | 'text' | 'source' | 'chunk_index'>;
 
-type FTS5ChunkEntity = {
-  id: string;
-  text: string;
-  source: string;
-  rank: number;
-};
+// 检索结果不需要向量，不读也不解析 embedding 列。
+function rowToChunk(r: ChunkRow): Chunk {
+  return {
+    id: r.id,
+    text: r.text,
+    source: r.source,
+    index: r.chunk_index,
+    tokenEstimate: estimateTokens(r.text),
+  };
+}
 
 // v1: chunks_fts 存 tokenize() 后的文本而非原文；v2: chunks_vec 改用 cosine 距离。
 // 两者都需要用 chunks 表重建索引，旧库按版号迁移一次。
@@ -227,16 +228,13 @@ export class SqliteVectorStore implements VectorStore {
     ).map((r) => r.source);
   }
 
-  vectorSearch(
-    queryEmbedding: number[],
-    topK: number,
-  ): Array<{ chunk: StoredChunk; score: number }> {
+  vectorSearch(queryEmbedding: number[], topK: number): Array<{ chunk: Chunk; score: number }> {
     const buf = Buffer.from(new Float32Array(queryEmbedding).buffer);
     // JOIN 查询中 sqlite-vec 收不到外层的 LIMIT，必须用 k = ? 限制 KNN 候选数。
     const rows = this.db
       .prepare(
         `
-      SELECT v.id, v.distance, c.text, c.source, c.chunk_index, c.embedding
+      SELECT v.id, v.distance, c.text, c.source, c.chunk_index
       FROM chunks_vec v
       JOIN chunks c ON c.id = v.id
       WHERE v.embedding MATCH ?
@@ -244,26 +242,15 @@ export class SqliteVectorStore implements VectorStore {
       ORDER BY v.distance
     `,
       )
-      .all(buf, topK) as Omit<
-      ChunkEntity & Omit<VecChunkEntity, 'embedding'>,
-      'model' | 'updated_at'
-    >[];
+      .all(buf, topK) as Array<ChunkRow & { distance: number }>;
 
     return rows.map((r) => ({
-      chunk: {
-        id: r.id,
-        text: r.text,
-        source: r.source,
-        index: r.chunk_index,
-        tokenEstimate: Math.ceil(r.text.length / 4),
-        embedding: JSON.parse(r.embedding),
-        addedAt: 0,
-      },
+      chunk: rowToChunk(r),
       score: 1 - r.distance, // cosine distance → similarity
     }));
   }
 
-  keywordSearch(query: string, topK: number): Array<{ chunk: StoredChunk; score: number }> {
+  keywordSearch(query: string, topK: number): Array<{ chunk: Chunk; score: number }> {
     // 用户输入是自然语言，不是 FTS5 查询语法；逐词引用，避免 ?、引号或 OR 等被解析为操作符。
     const terms = [...new Set(tokenize(query))];
     if (terms.length === 0) return [];
@@ -272,7 +259,7 @@ export class SqliteVectorStore implements VectorStore {
     const rows = this.db
       .prepare(
         `
-      SELECT f.id, bm25(chunks_fts) AS rank, c.text, c.source, c.chunk_index, c.embedding
+      SELECT f.id, bm25(chunks_fts) AS rank, c.text, c.source, c.chunk_index
       FROM chunks_fts f
       JOIN chunks c ON c.id = f.id
       WHERE chunks_fts MATCH ?
@@ -280,18 +267,10 @@ export class SqliteVectorStore implements VectorStore {
       LIMIT ?
         `,
       )
-      .all(ftsQuery, topK) as Omit<ChunkEntity & FTS5ChunkEntity, 'model' | 'updated_at'>[];
+      .all(ftsQuery, topK) as Array<ChunkRow & { rank: number }>;
 
     return rows.map((r) => ({
-      chunk: {
-        id: r.id,
-        text: r.text,
-        source: r.source,
-        index: r.chunk_index,
-        tokenEstimate: Math.ceil(r.text.length / 4),
-        embedding: JSON.parse(r.embedding),
-        addedAt: 0,
-      },
+      chunk: rowToChunk(r),
       score: Math.max(0, -r.rank), // FTS5 的 bm25() 越小越相关（负数），取反后与 BasicVectorStore 同口径
     }));
   }
