@@ -13,7 +13,9 @@
  * 可能是完全不同的文档集。如果各取 5 条就合并，好结果可能在某一条路径里排第 6 被截断了。
  *
  */
-import type { StoredChunk } from './chunker';
+import type { Chunk, StoredChunk } from './chunker';
+import { embed, type EmbeddingFn } from './embedder';
+import type { VectorStore } from './store/vector-store';
 
 export interface SearchResult {
   chunk: StoredChunk;
@@ -54,36 +56,43 @@ export function tokenize(text: string): string[] {
 /**
  * **BM25 评分**
  *
- * 计算文档相对于查询的 BM25 分数。
+ * 计算每个文档相对于查询的 BM25 分数。分词、平均长度、文档频率都只算一次，
+ * 整体复杂度是 O(总词数)，而不是逐文档重算的 O(N²)。
  *
  * @param queryTerms 查询词数组
- * @param docText 文档文本
- * @param N 文档总数
- * @param allDocs 所有文档
- * @returns BM25 分数
+ * @param docs 所有文档
+ * @returns 与 docs 一一对应的 BM25 分数数组
  */
-export function bm25Score(
-  queryTerms: string[],
-  docText: string,
-  N: number,
-  allDocs: StoredChunk[],
-): number {
+export function bm25Scores(queryTerms: string[], docs: Chunk[]): number[] {
   const k1 = 1.2;
   const b = 0.75;
-  const docTokens = tokenize(docText);
-  const avgDl = allDocs.reduce((s, d) => s + tokenize(d.text).length, 0) / (N || 1);
-  const dl = docTokens.length;
-  let score = 0;
+  const N = docs.length;
+  if (N === 0) return [];
 
-  for (const term of queryTerms) {
-    const tf = docTokens.filter((t) => t === term).length;
-    const df = allDocs.filter((d) => tokenize(d.text).includes(term)).length;
-    const idf = Math.log((N - df + 0.5) / (df + 0.5) + 1);
-    const tfNorm = (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (dl / avgDl)));
-    score += idf * tfNorm;
-  }
+  const docTokens = docs.map((d) => tokenize(d.text));
+  const avgDl = docTokens.reduce((s, t) => s + t.length, 0) / N;
 
-  return score;
+  const df = new Map<string, number>();
+  const tfs = docTokens.map((tokens) => {
+    const tf = new Map<string, number>();
+    for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
+    for (const t of tf.keys()) df.set(t, (df.get(t) ?? 0) + 1);
+    return tf;
+  });
+
+  return docTokens.map((tokens, i) => {
+    const dl = tokens.length;
+    let score = 0;
+    for (const term of queryTerms) {
+      const tf = tfs[i].get(term) ?? 0;
+      if (tf === 0) continue;
+      const n = df.get(term) ?? 0;
+      const idf = Math.log((N - n + 0.5) / (n + 0.5) + 1);
+      const tfNorm = (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (dl / (avgDl || 1))));
+      score += idf * tfNorm;
+    }
+    return score;
+  });
 }
 
 /**
@@ -102,7 +111,8 @@ export function bm25Score(
 /**
  * **最小-最大归一化**
  *
- * 将分数线性映射到 [0, 1]。
+ * 将分数线性映射到 [0, 1]。所有分数相等（包括只有一个候选）时没有相对差异，
+ * 统一返回 1，避免唯一的命中被压成 0 分。
  *
  * @param scores 分数数组
  * @returns 归一化后的分数数组
@@ -111,8 +121,8 @@ export function normalizeMinMax(scores: number[]): number[] {
   if (scores.length === 0) return [];
   const min = Math.min(...scores);
   const max = Math.max(...scores);
-  const range = max - min || 1;
-  return scores.map((s) => (s - min) / range);
+  if (max === min) return scores.map(() => 1);
+  return scores.map((s) => (s - min) / (max - min));
 }
 
 /**
@@ -127,6 +137,56 @@ export function normalizeMinMax(scores: number[]): number[] {
  */
 export function normalizeViaSigmoid(scores: number[]): number[] {
   return scores.map((s) => Math.max(0, 2 / (1 + Math.exp(-s)) - 1));
+}
+
+/**
+ * **混合检索**
+ *
+ * 向量 + 关键词双路召回，归一化后按 `VECTOR_WEIGHT` / `KEYWORD_WEIGHT` 加权合并，再用 MMR 去重。
+ * 存储层只负责各自的单路检索，合并策略集中在这里，避免不同实现各写一套。
+ */
+export async function hybridSearch(
+  store: VectorStore,
+  embedFn: EmbeddingFn,
+  query: string,
+  topK: number = 5,
+): Promise<SearchResult[]> {
+  const candidateCount = calcCandidateCount(topK, store.size());
+  if (candidateCount === 0) return [];
+
+  const [queryVec] = await embed(embedFn, [query]);
+  const vectorResults = store.vectorSearch(queryVec, candidateCount);
+  const keywordResults = store.keywordSearch(query, candidateCount);
+
+  const vecNorm = normalizeMinMax(vectorResults.map((r) => r.score));
+  const kwNorm = normalizeViaSigmoid(keywordResults.map((r) => r.score));
+
+  const candidates = new Map<string, SearchResult>();
+  vectorResults.forEach((r, i) => {
+    candidates.set(r.chunk.id, {
+      chunk: r.chunk,
+      score: vecNorm[i] * VECTOR_WEIGHT,
+      vectorScore: vecNorm[i],
+      keywordScore: 0,
+    });
+  });
+  keywordResults.forEach((r, i) => {
+    const existing = candidates.get(r.chunk.id);
+    if (existing) {
+      existing.keywordScore = kwNorm[i];
+      existing.score += kwNorm[i] * KEYWORD_WEIGHT;
+    } else {
+      candidates.set(r.chunk.id, {
+        chunk: r.chunk,
+        score: kwNorm[i] * KEYWORD_WEIGHT,
+        vectorScore: 0,
+        keywordScore: kwNorm[i],
+      });
+    }
+  });
+
+  const sorted = [...candidates.values()].sort((a, b) => b.score - a.score);
+  return mmrSelect(sorted, topK);
 }
 
 /**

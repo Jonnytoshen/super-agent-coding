@@ -11,14 +11,7 @@ import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 import type { VectorStore } from './vector-store';
 import type { Chunk, StoredChunk } from '../chunker';
-import {
-  calcCandidateCount,
-  mmrSelect,
-  normalizeMinMax,
-  tokenize,
-  type SearchResult,
-} from '../search';
-import { embed, type EmbeddingFn } from '../embedder';
+import { tokenize } from '../search';
 
 type ChunkEntity = {
   id: string;
@@ -248,60 +241,7 @@ export class SqliteVectorStore implements VectorStore {
         embedding: JSON.parse(r.embedding),
         addedAt: 0,
       },
-      score: r.rank < 0 ? -r.rank / (1 - r.rank) : 1 / (1 + r.rank),
+      score: Math.max(0, -r.rank), // FTS5 的 bm25() 越小越相关（负数），取反后与 BasicVectorStore 同口径
     }));
-  }
-
-  // 混合搜索：直接在 SQLite 层完成向量 + 关键词双路检索
-  async hybridSearch(
-    embedFn: EmbeddingFn,
-    query: string,
-    topK: number = 5,
-  ): Promise<SearchResult[]> {
-    const candidateCount = calcCandidateCount(topK, this.size());
-    if (candidateCount === 0) return [];
-
-    const [queryVec] = await embed(embedFn, [query]);
-
-    // 路径 1: sqlite-vec 向量搜索
-    const vectorResults = this.vectorSearch(queryVec, candidateCount);
-
-    // 路径 2: FTS5 关键词搜索
-    const keywordResults = this.keywordSearch(query, candidateCount);
-
-    // 归一化 + 加权合并
-    const vecScores = normalizeMinMax(vectorResults.map((r) => r.score));
-    const kwScores = normalizeMinMax(keywordResults.map((r) => r.score));
-
-    const candidates = new Map<string, SearchResult>();
-    for (let i = 0; i < vectorResults.length; i++) {
-      const id = vectorResults[i].chunk.id;
-      candidates.set(id, {
-        chunk: vectorResults[i].chunk,
-        score: vecScores[i] * 0.7,
-        vectorScore: vecScores[i],
-        keywordScore: 0,
-      });
-    }
-    for (let i = 0; i < keywordResults.length; i++) {
-      const id = keywordResults[i].chunk.id;
-      const existing = candidates.get(id);
-      if (existing) {
-        existing.keywordScore = kwScores[i];
-        existing.score += kwScores[i] * 0.3;
-      } else {
-        candidates.set(id, {
-          chunk: keywordResults[i].chunk,
-          score: kwScores[i] * 0.3,
-          vectorScore: 0,
-          keywordScore: kwScores[i],
-        });
-      }
-    }
-
-    const sorted = [...candidates.values()].sort((a, b) => b.score - a.score);
-
-    // MMR deduplication
-    return mmrSelect(sorted, topK);
   }
 }
