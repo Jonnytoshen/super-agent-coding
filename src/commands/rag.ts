@@ -1,6 +1,4 @@
 import type { CommandHandler } from './command';
-import type { ToolDefinition } from '../tools/tool-registry';
-import type { RagIngestToolParams } from '../tools/Rag';
 
 export const ragCommands: CommandHandler[] = [
   (cmd, ctx) => {
@@ -16,19 +14,17 @@ export const ragCommands: CommandHandler[] = [
   (cmd, ctx) => {
     if (!cmd.startsWith('/rag ingest ')) return false;
     const path = cmd.slice('/rag ingest '.length).trim();
+    const ragIngestTool = ctx.registry.getActiveTools().find((t) => t.name === 'rag_ingest');
+    if (!path || !ragIngestTool) {
+      console.log(`\n  ${path ? '未找到 rag_ingest 工具' : '用法: /rag ingest <path>'}\n`);
+      return true;
+    }
     console.log(`\n[导入] 正在处理 ${path}...`);
-    const ragIngestTool = ctx.registry
-      .getActiveTools()
-      .find((t) => t.name === 'rag_ingest') as ToolDefinition<RagIngestToolParams, string>;
     ragIngestTool
       .execute({ path })
-      .then((result) => {
-        console.log(`  ${result}\n`);
-        ctx.ask();
-      })
-      .catch(() => {
-        // ignore errors
-      });
+      .then((result) => console.log(`  ${result}\n`))
+      .catch((e: unknown) => console.log(`  导入失败: ${(e as Error).message}\n`))
+      .finally(() => ctx.ask());
     return 'async';
   },
 ];
