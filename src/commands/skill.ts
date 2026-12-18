@@ -59,6 +59,13 @@ export function createSkillCommands(
       return true;
     },
 
+    // /skill load | /skill unload（缺少名称）
+    (cmd) => {
+      if (!/^\/skill\s+(load|unload)$/.test(cmd)) return false;
+      console.log(`\n[skills] 用法: /skill load <name> 或 /skill unload <name>\n`);
+      return true;
+    },
+
     // /skill load <name>
     (cmd) => {
       const match = cmd.match(/^\/skill\s+load\s+(\S+)$/);
