@@ -45,11 +45,19 @@ type FTS5ChunkEntity = {
 
 export class SqliteVectorStore implements VectorStore {
   private db: Database.Database;
+  private replaceChunk: (chunk: Chunk, embedding: number[]) => void;
 
   constructor(dbPath: string = '.knowledge.db') {
     this.db = new Database(dbPath);
     sqliteVec.load(this.db); // 加载向量搜索扩展
     this.createTables();
+    // chunks_vec 是 vec0 虚拟表，不支持 INSERT OR REPLACE 的主键冲突处理——
+    // 重复导入同一文档会直接抛 UNIQUE constraint failed。因此这里统一走
+    // 「先删旧行，再插新行」的事务：既避免主键冲突，也保证三张表同步更新。
+    this.replaceChunk = this.db.transaction((chunk: Chunk, embedding: number[]) => {
+      this.deleteChunk(chunk.id);
+      this.insertChunk(chunk, embedding);
+    });
   }
 
   private createTables() {
@@ -76,11 +84,21 @@ export class SqliteVectorStore implements VectorStore {
   }
 
   add(chunk: Chunk, embedding: number[]): void {
+    this.replaceChunk(chunk, embedding);
+  }
+
+  private deleteChunk(id: string): void {
+    // 三张表必须一起清理：少删任何一张都会留下孤儿索引，或在重新插入时再次触发主键冲突。
+    this.db.prepare('DELETE FROM chunks WHERE id = ?').run(id);
+    this.db.prepare('DELETE FROM chunks_vec WHERE id = ?').run(id);
+    this.db.prepare('DELETE FROM chunks_fts WHERE id = ?').run(id);
+  }
+
+  private insertChunk(chunk: Chunk, embedding: number[]): void {
     const now = Date.now();
-    // 三表联动写入
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO chunks
+        `INSERT INTO chunks
       (id, text, source, chunk_index, embedding, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)`,
       )
@@ -88,16 +106,13 @@ export class SqliteVectorStore implements VectorStore {
 
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO chunks_vec (id, embedding)
+        `INSERT INTO chunks_vec (id, embedding)
       VALUES (?, ?)`,
       )
       .run(chunk.id, Buffer.from(new Float32Array(embedding).buffer));
 
     this.db
-      .prepare(
-        `INSERT OR REPLACE INTO chunks_fts (id, text, source)
-      VALUES (?, ?, ?)`,
-      )
+      .prepare('INSERT INTO chunks_fts (id, text, source) VALUES (?, ?, ?)')
       .run(chunk.id, chunk.text, chunk.source);
   }
 
