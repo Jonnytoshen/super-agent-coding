@@ -68,8 +68,13 @@ export class SkillLoader {
       const skillFile = path.join(this.skillsDir, entry.name, SKILL_FILE);
       if (!fs.existsSync(skillFile)) continue;
 
-      const raw = fs.readFileSync(skillFile, 'utf-8');
-      const parsed = this.parseFrontmatter(entry.name, raw);
+      let parsed: ReturnType<SkillLoader['parseFrontmatter']>;
+      try {
+        parsed = this.parseFrontmatter(entry.name, fs.readFileSync(skillFile, 'utf-8'));
+      } catch (err) {
+        console.warn(`[skills] 跳过 ${entry.name}：${(err as Error).message}`);
+        continue;
+      }
       if (!parsed) continue;
 
       const skill: SkillDefinition = {

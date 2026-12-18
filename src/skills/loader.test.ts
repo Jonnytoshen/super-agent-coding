@@ -7,6 +7,16 @@ import { SkillLoader } from './loader';
 
 let root: string;
 
+function quietly<T>(fn: () => T): T {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    return fn();
+  } finally {
+    console.warn = warn;
+  }
+}
+
 function writeSkill(name: string, raw: string) {
   const dir = path.join(root, '.skills', name);
   fs.mkdirSync(dir, { recursive: true });
@@ -38,19 +48,28 @@ describe('SkillLoader.load', () => {
   it('skips skills with a missing or non-string description', () => {
     writeSkill('nodesc', '---\nname: x\n---\nbody');
     writeSkill('numeric', '---\ndescription: 123\n---\nbody');
-    const warn = console.warn;
-    console.warn = () => {};
-    try {
-      assert.deepEqual(new SkillLoader(root).load(), []);
-    } finally {
-      console.warn = warn;
-    }
+    assert.deepEqual(
+      quietly(() => new SkillLoader(root).load()),
+      [],
+    );
   });
 
   it('refuses to evaluate ---js front matter', () => {
     writeSkill('evil', '---js\n({ description: (globalThis.__pwned = 1, "x") })\n---\nbody');
-    assert.throws(() => new SkillLoader(root).load(), /js front matter/);
+    assert.deepEqual(
+      quietly(() => new SkillLoader(root).load()),
+      [],
+    );
     assert.equal((globalThis as Record<string, unknown>).__pwned, undefined);
+  });
+
+  it('skips a skill with invalid YAML without affecting others', () => {
+    writeSkill('broken', '---\ndescription: [unclosed\n---\nbody');
+    writeSkill('good', '---\ndescription: ok\n---\nbody');
+    assert.deepEqual(
+      quietly(() => new SkillLoader(root).load()).map((s) => s.name),
+      ['good'],
+    );
   });
 
   it('follows symlinked skill directories', () => {
