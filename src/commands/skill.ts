@@ -121,16 +121,17 @@ export function createSkillCommands(
       const beforeLen = ctx.messages.length;
 
       agentLoop(ctx.model, ctx.registry, ctx.messages, currentSystem, ctx.usageTracker)
-        .then(() => {
+        .catch((err) => {
+          console.log(`\n[skills] 执行 skill 时出错: ${err.message}\n`);
+        })
+        .finally(() => {
+          // 失败前已完成的 assistant/tool 消息也要落盘，否则 --continue 会丢失。
           const newMessages = ctx.messages.slice(beforeLen);
           const now = Date.now();
           for (let i = beforeLen; i < ctx.messages.length; i++) ctx.timestamps.set(i, now);
           ctx.sessionStore.appendAll(newMessages);
-        })
-        .catch((err) => {
-          console.log(`\n[skills] 执行 skill 时出错: ${err.message}\n`);
-        })
-        .finally(() => ctx.ask());
+          ctx.ask();
+        });
 
       return 'async';
     },
