@@ -8,6 +8,7 @@ import type { TokenTracker } from '../context/defense';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
 import type { MemoryStore } from '../memory/store';
 import type { VectorStore } from '../rag/store';
+import type { SkillLoader } from '../skills/loader';
 
 /**
  * 命令上下文，包含了执行命令所需的所有信息:
@@ -28,6 +29,8 @@ export interface CommandContext {
   sessionStore: SessionStore;
   memoryStore: MemoryStore;
   vectorStore: VectorStore;
+  skillLoader: SkillLoader;
+  activeSkills: Set<string>;
   model: LanguageModelV4;
   makePromptCtx: () => PromptContext;
   ask: () => void;
