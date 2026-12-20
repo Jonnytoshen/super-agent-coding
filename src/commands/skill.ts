@@ -100,6 +100,7 @@ export function createSkillCommands(
       if (!cmd.startsWith('/')) return false;
       const parts = cmd.slice(1).split(/\s+/);
       const name = parts[0];
+      if (BUILTIN_COMMANDS.has(name)) return false;
       const skill = skillLoader.get(name);
       if (!skill) return false;
 

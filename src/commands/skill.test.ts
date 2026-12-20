@@ -67,4 +67,19 @@ describe('skill commands', () => {
     const { dispatch, ctx } = setup();
     assert.equal(dispatch('/nothing', ctx), false);
   });
+
+  it('does not let a skill shadow a built-in command', () => {
+    const cache: SkillDefinition = { ...demo, name: 'cache' };
+    const loader = {
+      list: () => [cache],
+      get: (name: string) => (name === 'cache' ? cache : undefined),
+    } as unknown as SkillLoader;
+    const active = new Set<string>();
+    const warn = console.warn;
+    console.warn = () => {};
+    const dispatch = createDispatcher(createSkillCommands(loader, active));
+    console.warn = warn;
+    assert.equal(dispatch('/cache', {} as CommandContext), false);
+    assert.equal(active.size, 0);
+  });
 });
