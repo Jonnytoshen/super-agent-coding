@@ -116,7 +116,7 @@ export class SkillLoader {
         const skill = this.skills.get(name);
         if (!skill) continue;
         lines.push(`[激活的 Skill: ${oneLine(skill.name)}]`);
-        lines.push(`(参考文件目录: ${oneLine(skill.dirPath)}，需要时用 read_file 读取)`);
+        lines.push(`(参考文件目录: ${JSON.stringify(skill.dirPath)}，需要时用 read_file 读取)`);
         lines.push(
           skill.content.length > MAX_CONTENT_CHARS
             ? `${skill.content.slice(0, MAX_CONTENT_CHARS)}\n...(已截断)`

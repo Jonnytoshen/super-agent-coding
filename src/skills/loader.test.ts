@@ -110,6 +110,7 @@ describe('SkillLoader.buildPromptSection', () => {
     assert.match(out, /\[激活的 Skill: a\]/);
     assert.match(out, /AAA/);
     assert.match(out, /\.skills\/a/);
+    assert.ok(out.includes(JSON.stringify(loader.get('a')!.dirPath)));
     assert.doesNotMatch(out, /BBB/);
     assert.match(out, /\/b — db/);
   });
