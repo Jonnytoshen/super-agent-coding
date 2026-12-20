@@ -7,10 +7,9 @@
  *   /skill unload <name> 卸载指定技能
  *   /<skill-name>        直接激活并触发指定技能
  */
-import type { ModelMessage } from 'ai';
 import type { SkillLoader } from '../skills/loader';
 import type { CommandHandler } from './command';
-import { agentLoop } from '../agent/loop';
+import { runTurn } from '../agent/turn';
 
 // 内置命令优先匹配，同名 skill 只能通过 /skill load 激活。
 const BUILTIN_COMMANDS = new Set([
@@ -112,26 +111,11 @@ export function createSkillCommands(
         ? `请按已激活的 skill「${name}」执行。\n\n用户指令: ${args}`
         : `请按已激活的 skill「${name}」执行。`;
 
-      const userMsg: ModelMessage = { role: 'user', content };
-      ctx.messages.push(userMsg);
-      ctx.timestamps.set(ctx.messages.length - 1, Date.now());
-      ctx.sessionStore.append(userMsg);
-
-      const currentSystem = ctx.builder.build(ctx.makePromptCtx());
-      const beforeLen = ctx.messages.length;
-
-      agentLoop(ctx.model, ctx.registry, ctx.messages, currentSystem, ctx.usageTracker)
+      runTurn(ctx, content)
         .catch((err) => {
           console.log(`\n[skills] 执行 skill 时出错: ${err.message}\n`);
         })
-        .finally(() => {
-          // 失败前已完成的 assistant/tool 消息也要落盘，否则 --continue 会丢失。
-          const newMessages = ctx.messages.slice(beforeLen);
-          const now = Date.now();
-          for (let i = beforeLen; i < ctx.messages.length; i++) ctx.timestamps.set(i, now);
-          ctx.sessionStore.appendAll(newMessages);
-          ctx.ask();
-        });
+        .finally(() => ctx.ask());
 
       return 'async';
     },
