@@ -5,7 +5,7 @@ import CliTable3 from 'cli-table3';
 import ora from 'ora';
 import { config, DEEPSEEK_API_KEY, GITHUB_PERSONAL_ACCESS_TOKEN } from './config';
 import { MCPClient, ToolRegistry, tools } from './tools';
-import { agentLoop } from './agent/loop';
+import { runTurn } from './agent/turn';
 import { VERSION } from './version';
 import { createMockModel } from './mock-model';
 import { ToolSearch } from './tools/ToolSearch';
@@ -249,43 +249,7 @@ async function main() {
         return;
       }
 
-      // 将用户输入添加到消息列表中
-      const userMsg: ModelMessage = { role: 'user', content: trimmed };
-      messages.push(userMsg);
-      tokenTracker.addMessage(userMsg);
-      timestamps.set(messages.length - 1, Date.now());
-      sessionStore.append(userMsg);
-
-      // Apply defense to messages (truncate tool results, prune old messages, estimate tokens) before
-      // every model turn
-      const turnDefense = applyDefense(messages, timestamps);
-      tokenTracker.replaceMessages(messages, turnDefense.messages);
-      messages = turnDefense.messages;
-
-      const currentSystem = builder.build(makePromptCtx());
-      const beforeLen = messages.length;
-
-      // 进入 Agent 循环
-      await agentLoop(model, registry, messages, currentSystem, usageTracker);
-
-      // 持久化本轮新增的消息（agent loop 会往 messages 里 push assistant/tool 消息）
-      const newMessages = messages.slice(beforeLen);
-      const now = Date.now();
-      for (let i = 0; i < messages.length; i++) {
-        timestamps.set(i, now);
-      }
-      sessionStore.appendAll(newMessages);
-
-      const status = tokenTracker.status;
-      console.log(
-        `\n[Token Tracker] 当前 token 估算: ${status.tokens} (~${status.percent}% of context window)`,
-      );
-
-      // Check if compaction needed after each turn
-      const compacted = await applyCompaction(messages, { model, existingSummary: summary });
-      tokenTracker.replaceMessages(messages, compacted.messages);
-      messages = compacted.messages;
-      summary = compacted.summary;
+      await runTurn(ctx, trimmed);
 
       // 继续提问
       ask();
