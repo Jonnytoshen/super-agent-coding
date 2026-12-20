@@ -98,8 +98,7 @@ export function createSkillCommands(
     // /<skill-name> — 直接用 /code-review 激活并触发
     (cmd, ctx) => {
       if (!cmd.startsWith('/')) return false;
-      const parts = cmd.slice(1).split(/\s+/);
-      const name = parts[0];
+      const name = cmd.slice(1).split(/\s+/)[0];
       if (BUILTIN_COMMANDS.has(name)) return false;
       const skill = skillLoader.get(name);
       if (!skill) return false;
@@ -108,7 +107,7 @@ export function createSkillCommands(
       console.log(`\n[skills] 激活 ${name}，开始执行...`);
 
       // skill 全文已通过 system prompt 注入，这里只发触发语，避免重复占用 token
-      const args = parts.slice(1).join(' ');
+      const args = cmd.slice(name.length + 1).trim();
       const content = args
         ? `请按已激活的 skill「${name}」执行。\n\n用户指令: ${args}`
         : `请按已激活的 skill「${name}」执行。`;
