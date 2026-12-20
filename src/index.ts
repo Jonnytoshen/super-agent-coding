@@ -238,6 +238,8 @@ async function main() {
         sessionStore,
         memoryStore,
         vectorStore,
+        skillLoader,
+        activeSkills,
         model,
         makePromptCtx,
         ask,

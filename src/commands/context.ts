@@ -8,11 +8,13 @@ export const contextCommands: CommandHandler[] = [
     if (cmd !== '/context') return false;
     const SYSTEM = ctx.builder.build(ctx.makePromptCtx());
     const memoryChars = ctx.memoryStore?.buildPromptSection().length ?? 0;
+    const skillsChars = ctx.skillLoader.buildPromptSection(ctx.activeSkills)?.length ?? 0;
     const snapshot = buildContextSnapshot({
       modelName: DEEPSEEK_API_KEY ? 'DeepSeek Flash' : 'Mock Model (开发用)',
       modelId: DEEPSEEK_API_KEY ? 'deepseek-flash' : 'mock-model',
       windowTokens: 1_000_000,
-      systemPromptChars: SYSTEM.length,
+      // Skills 已单独计入，从 system prompt 中扣除避免重复统计
+      systemPromptChars: SYSTEM.length - skillsChars,
       toolDescriptionChars: ctx.registry
         .getActiveTools()
         .reduce(
@@ -24,7 +26,7 @@ export const contextCommands: CommandHandler[] = [
           0,
         ),
       memoryChars,
-      skillsChars: 0,
+      skillsChars,
       messages: ctx.messages,
     });
     console.log(renderContextView(snapshot));
