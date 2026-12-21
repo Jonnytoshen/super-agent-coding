@@ -12,6 +12,7 @@ Step-by-step hands-on training in AI agent development.
 - 跨会话记忆：Markdown 记忆文件、`memory` 工具与 `/memory` / `/dream` 命令，支持 BM25 搜索与 lint 体检
 - 检索增强生成（RAG）：文档分块与 Embedding、向量 + 关键词混合检索、内存 / SQLite 知识库
 - Skills：从 `.skills/` 目录渐进式加载技能，按需激活并注入 System Prompt
+- Plugins：通过受控的 `PluginApi` 动态加载 / 卸载插件，插件工具以 `<插件名>__<工具名>` 命名空间注册到 ToolRegistry
 - GitHub MCP 动态工具注册与 `tool_search` 延迟加载
 
 默认使用 DeepSeek 模型；未配置 `DEEPSEEK_API_KEY` 时自动回退到本地 Mock 模型，便于离线演练。
@@ -29,6 +30,7 @@ Step-by-step hands-on training in AI agent development.
 - 跨会话记忆：`memory` 工具支持 save / list / search / read / delete / lint；搜索按 BM25 排序，记忆保存在 `.memory/`，新会话自动加载并注入 System Prompt
 - RAG 知识库：`rag_ingest` / `rag_search` 工具与 `/rag` 命令，支持文档分块、DashScope / Mock Embedding、向量 + 关键词混合检索与 MMR 去重；默认内存存储，也可切换为 SQLite（sqlite-vec + FTS5）
 - Skills：启动时只加载每个 skill 的 front matter（名称 / 描述 / 适用场景），用 `/skill load <name>` 或 `/<skill-name>` 激活后才把全文注入 System Prompt
+- Plugins：`PluginManager` 管理插件生命周期（`activate` / `destroy`），支持 `/plugin load|unload` 运行时热插拔，内置 Supabase 示例插件（无凭据时使用 Mock 数据）
 - System Prompt 由 PromptBuilder 按模块组装（核心规则、工具说明、延迟工具列表、记忆上下文、知识库上下文、Skill 上下文、会话上下文）
 - Prompt cache 与成本追踪：按步统计 input / output / cache read / cache write，估算模型成本，`/usage` 查看累计与节省金额
 - 无 API Key 时自动切换 Mock 模型，支持工具调用、并发、重试、死循环、cache，以及记忆搜索 / lint / dream 与 RAG 导入 / 搜索流程模拟
@@ -57,6 +59,7 @@ Step-by-step hands-on training in AI agent development.
 │   │   ├── debug.ts             # /sim、/defend、/status、/cache
 │   │   ├── dream.ts             # /dream 记忆整理
 │   │   ├── memory.ts            # /memory、/memory search、/memory lint
+│   │   ├── plugin.ts            # /plugin、/plugin load|unload
 │   │   ├── rag.ts               # /rag、/rag ingest
 │   │   └── skill.ts             # /skill 与 /<skill-name>
 │   ├── mock-model.ts            # 本地 Mock 模型与 cache 模拟
@@ -79,6 +82,11 @@ Step-by-step hands-on training in AI agent development.
 │   │   ├── store.ts             # 记忆存储（Markdown 文件与 MEMORY.md 索引）
 │   │   ├── search.ts            # BM25 分词与相关性排序
 │   │   └── validator.ts         # lint 体检与 TTL 规则
+│   ├── plugins/
+│   │   ├── index.ts             # 插件模块导出
+│   │   ├── types.ts             # PluginDefinition / PluginApi 类型
+│   │   ├── manager.ts           # PluginManager：加载 / 卸载 / 命名空间 / 环境变量解析
+│   │   └── supabase-plugin.ts   # Supabase 示例插件（list_tables / query / insert）
 │   ├── rag/
 │   │   ├── chunker.ts           # 文档分块（段落 / 标题 / 句子）
 │   │   ├── embedder.ts          # Embedding 生成、Mock Embedder 与缓存
@@ -126,6 +134,8 @@ cp .env.example .env
 | `DASHSCOPE_API_KEY`            | DashScope API Key；未配置时使用本地 Mock Embedder                                                 |
 | `RAG_STORE_MODE`               | 知识库存储模式：`default`（默认，内存）或 `sqlite`                                                |
 | `RAG_STORE_PATH`               | `sqlite` 模式的知识库文件路径，默认 `.knowledge.db`                                               |
+| `SUPABASE_URL`                 | Supabase 插件的项目地址；与 `SUPABASE_KEY` 任一缺失时插件使用 Mock 数据                           |
+| `SUPABASE_KEY`                 | Supabase 插件的访问密钥                                                                           |
 
 - 两个搜索 API Key 都没有配置时，`web_search` 会返回缺少 Key 的提示，其他本地工具仍可使用
 - 没有配置 `GITHUB_PERSONAL_ACCESS_TOKEN`，或当前环境不允许拉起子进程时，CLI 会跳过 GitHub MCP，仅保留内置工具
@@ -175,6 +185,9 @@ pnpm start
 | `/skill load <name>`       | 激活指定 skill，其全文注入 System Prompt                                       |
 | `/skill unload <name>`     | 卸载指定 skill                                                                 |
 | `/<skill-name> [指令]`     | 激活 skill 并立即触发一轮执行，可附带额外指令                                  |
+| `/plugin`、`/plugin list`  | 列出已加载插件（含其工具）与可加载插件                                         |
+| `/plugin load <name>`      | 加载指定插件并注册其工具                                                       |
+| `/plugin unload <name>`    | 卸载指定插件并移除其工具                                                       |
 | `/status`                  | 输出当前消息数与 token 估算                                                    |
 | `/exit`、`exit` 或直接回车 | 退出 CLI                                                                       |
 
@@ -217,6 +230,10 @@ pnpm start
 - `dream`：触发多步记忆整理流程（list → lint → 删除过期 / 重名条目 → 报告）；使用 `/dream` 命令时也会走同一流程
 - `导入文档 <路径.md>` / `ingest <路径.md>`：调用 `rag_ingest` 导入文档（未写路径时使用默认文档路径）
 - 输入包含 `部署` / `deploy` / `事故` / `回滚` / `监控` / `迁移` / `知识库` / `搜索知识` / `查资料`：调用 `rag_search` 检索知识库
+- `有哪些表` / `表列表` / `list table` / `数据库` / `database` / `supabase` / `sql`：调用 `supabase__list_tables`
+- `查用户` / `用户数据` / `query user`：调用 `supabase__query` 查询 `users` 表
+- `查帖子` / `文章列表` / `query post`：调用 `supabase__query` 查询 `posts` 表
+- `插入` / `新增` / `insert`：调用 `supabase__insert` 向 `users` 表写入一条 Mock 记录
 - `北京天气怎么样`：调用 `get_weather`
 - `计算 2 + 3`：调用 `calculator`
 - `帮我看看 README.md`：调用 `read_file`
@@ -291,6 +308,15 @@ Mock 模型只识别预设的触发词和少量简单模式；除这些场景外
       ├── SKILL.md          # ---\ndescription: 审查代码变更\nwhen_to_use: 提交前自查\n---\n...
       └── checklist.md      # 参考文件
   ```
+
+## Plugins 插件系统
+
+- 插件实现 `PluginDefinition`（`name`、`version`、`description`、可选 `config`，以及 `activate(api)` / 可选 `destroy()`），在 `src/index.ts` 的 `availablePlugins` 中登记后即可通过 `/plugin load <name>` 加载
+- 插件只能通过 `PluginApi` 与宿主交互：`registerTools()` 注册工具、`getConfig()` 读取配置、`log()` 输出日志；需要更多能力时扩展 `PluginApi` 即可，无需改动插件接入方式
+- 命名空间：插件工具注册时会加上 `<插件名>__` 前缀（如 `supabase__query`），描述前缀为 `[Plugin:<name>]`，避免与内置工具冲突
+- 配置中形如 `${ENV_VAR}` 的值会在加载时解析为对应环境变量，未设置时为空字符串
+- 生命周期：CLI 启动时自动加载全部已登记插件（单个插件失败不影响其他）；`/plugin unload <name>` 会调用 `destroy()` 并移除其工具；退出 CLI 时统一卸载所有插件
+- 内置 Supabase 插件提供 `list_tables`、`query`（只读、可并发）与 `insert`（写入、串行）三个工具；未配置 `SUPABASE_URL` / `SUPABASE_KEY` 时返回 Mock 数据，当前真实模式仅为占位实现，不会真正访问 Supabase API
 
 ## 内置工具一览
 
