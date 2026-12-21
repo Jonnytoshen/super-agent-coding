@@ -78,7 +78,7 @@ export function createPluginCommands(
           ctx.ask();
         });
 
-      return true;
+      return 'async';
     },
 
     // /plugin unload <name>
@@ -103,7 +103,7 @@ export function createPluginCommands(
           ctx.ask();
         });
 
-      return true;
+      return 'async';
     },
   ];
 }
