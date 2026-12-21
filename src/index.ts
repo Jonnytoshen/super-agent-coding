@@ -42,6 +42,7 @@ import { SkillLoader } from './skills/loader';
 import { createSkillCommands } from './commands/skill';
 import { type PluginDefinition, PluginManager, supabasePlugin } from './plugins';
 import { createPluginCommands } from './commands/plugin';
+import { createShutdown } from './shutdown';
 
 // 创建 OpenAI 实例
 const deepseek = createOpenAI({
@@ -82,6 +83,52 @@ const activeSkills = new Set<string>();
 // ---- Init PluginManager and available plugins ----
 const pluginManager = new PluginManager(registry);
 const availablePlugins = new Map<string, PluginDefinition>([['supabase', supabasePlugin]]);
+
+const shutdown = createShutdown([
+  { name: 'plugins', run: () => pluginManager.unloadAll() },
+  { name: 'MCP', run: () => registry.closeAllMCP() },
+  { name: 'vector store', run: () => vectorStore.close?.() },
+]);
+
+let cli: ReturnType<typeof createInterface> | undefined;
+let shuttingDown = false;
+
+function logShutdownError(err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error(`清理失败: ${msg}`);
+  process.exitCode = 1;
+}
+
+function closeApplication(signal?: 'SIGINT' | 'SIGTERM'): Promise<void> {
+  shuttingDown = true;
+  if (signal === 'SIGINT') process.exitCode = 130;
+  if (signal === 'SIGTERM') process.exitCode = 143;
+  cli?.close();
+  cli = undefined;
+  return shutdown();
+}
+
+function handleSignal(signal: 'SIGINT' | 'SIGTERM'): void {
+  if (shuttingDown) return;
+  console.log(`\n收到 ${signal}，正在关闭...`);
+  void closeApplication(signal).catch(logShutdownError);
+}
+
+function handleFatal(error: unknown): void {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (shuttingDown) {
+    console.error(`关闭过程中出现异常: ${msg}`);
+    return;
+  }
+  console.error(`未处理的异常: ${msg}`);
+  process.exitCode = 1;
+  void closeApplication().catch(logShutdownError);
+}
+
+process.once('SIGINT', () => handleSignal('SIGINT'));
+process.once('SIGTERM', () => handleSignal('SIGTERM'));
+process.once('uncaughtException', handleFatal);
+process.once('unhandledRejection', handleFatal);
 
 async function connectMCP() {
   let canSpawn = true;
@@ -212,6 +259,14 @@ async function main() {
     .pipe('sessionContext', sessionContext());
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  cli = rl;
+  rl.on('SIGINT', () => handleSignal('SIGINT'));
+  rl.on('close', () => {
+    if (shuttingDown) return;
+    cli = undefined;
+    shuttingDown = true;
+    void shutdown().catch(logShutdownError);
+  });
 
   function makePromptCtx(): PromptContext {
     return {
@@ -229,11 +284,7 @@ async function main() {
       // 退出条件。如果用户输入 "/exit" 或者直接按回车，则退出程序。
       if (!trimmed || trimmed === '/exit' || trimmed === 'exit') {
         console.log('Bye!');
-        // 启动时自动加载已注册的插件，退出时调用 `unloadAll` 做 Graceful Shutdown：
-        await pluginManager.unloadAll();
-        await registry.closeAllMCP();
-        vectorStore.close?.();
-        rl.close();
+        await closeApplication();
         return;
       }
 
@@ -324,4 +375,6 @@ async function main() {
 main().catch((err) => {
   const errMsg = err instanceof Error ? err.message : String(err);
   console.error(`启动失败: ${errMsg}`);
+  process.exitCode = 1;
+  void closeApplication().catch(logShutdownError);
 });
