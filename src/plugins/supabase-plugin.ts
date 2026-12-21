@@ -6,6 +6,10 @@
 import type { SafeAny } from '../types';
 import type { PluginApi, PluginDefinition } from './types';
 
+function realModeUnavailable(): Promise<never> {
+  return Promise.reject(new Error('Supabase 真实模式尚未实现，本次调用未访问或修改远端数据库'));
+}
+
 export const supabasePlugin: PluginDefinition = {
   name: 'supabase',
   version: '1.0.0',
@@ -19,8 +23,9 @@ export const supabasePlugin: PluginDefinition = {
     const config = api.getConfig();
     const url = config.supabaseUrl as string;
     const key = config.supabaseKey as string;
+    const useMock = !url || !key;
 
-    if (!url || !key) {
+    if (useMock) {
       api.log('未配置 SUPABASE_URL / SUPABASE_KEY，使用 Mock 模式');
     }
 
@@ -31,16 +36,14 @@ export const supabasePlugin: PluginDefinition = {
         parameters: { type: 'object', properties: {}, required: [] },
         isConcurrencySafe: true,
         isReadOnly: true,
-        execute: async () => {
-          if (!url) {
-            return await Promise.resolve(
-              JSON.stringify({
-                tables: ['users', 'posts', 'comments', 'sessions'],
-                note: 'Mock 模式 — 配置 SUPABASE_URL 和 SUPABASE_KEY 连接真实数据库',
-              }),
-            );
-          }
-          return await Promise.resolve(`连接 ${url} 查询表列表...（真实实现会调用 Supabase API）`);
+        execute: () => {
+          if (!useMock) return realModeUnavailable();
+          return Promise.resolve(
+            JSON.stringify({
+              tables: ['users', 'posts', 'comments', 'sessions'],
+              note: 'Mock 模式 — 真实 Supabase 连接尚未实现，本次仅返回本地示例数据',
+            }),
+          );
         },
       },
       {
@@ -58,43 +61,34 @@ export const supabasePlugin: PluginDefinition = {
         },
         isConcurrencySafe: true,
         isReadOnly: true,
-        execute: async (input: {
-          table: string;
-          select?: string;
-          where?: string;
-          limit?: number;
-        }) => {
-          const { table, select = '*', where, limit = 10 } = input;
-          if (!url) {
-            const mockData: Record<string, SafeAny[]> = {
-              users: [
-                { id: 1, name: '张三', email: 'zhang@example.com', role: 'admin' },
-                { id: 2, name: '李四', email: 'li@example.com', role: 'user' },
-                { id: 3, name: '王五', email: 'wang@example.com', role: 'user' },
-              ],
-              posts: [
-                { id: 1, title: 'Agent 开发入门', author_id: 1, status: 'published' },
-                { id: 2, title: 'Plugin 架构设计', author_id: 1, status: 'draft' },
-              ],
-              comments: [{ id: 1, post_id: 1, user_id: 2, content: '写得不错！' }],
-              sessions: [{ id: 'sess-001', user_id: 1, created_at: '2026-05-01T10:00:00Z' }],
-            };
-            const rows = mockData[table] || [];
-            let filtered = rows;
-            if (where) {
-              const [field, value] = where.split('=');
-              filtered = rows.filter((r) => String(r[field]) === value);
-            }
-            return await Promise.resolve(
-              JSON.stringify({
-                table,
-                rows: filtered.slice(0, limit),
-                total: filtered.length,
-              }),
-            );
+        execute: (input: { table: string; select?: string; where?: string; limit?: number }) => {
+          if (!useMock) return realModeUnavailable();
+          const { table, where, limit = 10 } = input;
+          const mockData: Record<string, SafeAny[]> = {
+            users: [
+              { id: 1, name: '张三', email: 'zhang@example.com', role: 'admin' },
+              { id: 2, name: '李四', email: 'li@example.com', role: 'user' },
+              { id: 3, name: '王五', email: 'wang@example.com', role: 'user' },
+            ],
+            posts: [
+              { id: 1, title: 'Agent 开发入门', author_id: 1, status: 'published' },
+              { id: 2, title: 'Plugin 架构设计', author_id: 1, status: 'draft' },
+            ],
+            comments: [{ id: 1, post_id: 1, user_id: 2, content: '写得不错！' }],
+            sessions: [{ id: 'sess-001', user_id: 1, created_at: '2026-05-01T10:00:00Z' }],
+          };
+          const rows = mockData[table] || [];
+          let filtered = rows;
+          if (where) {
+            const [field, value] = where.split('=');
+            filtered = rows.filter((r) => String(r[field]) === value);
           }
-          return await Promise.resolve(
-            `SELECT ${select} FROM ${table}${where ? ` WHERE ${where}` : ''} LIMIT ${limit}`,
+          return Promise.resolve(
+            JSON.stringify({
+              table,
+              rows: filtered.slice(0, limit),
+              total: filtered.length,
+            }),
           );
         },
       },
@@ -111,19 +105,17 @@ export const supabasePlugin: PluginDefinition = {
         },
         isConcurrencySafe: false,
         isReadOnly: false,
-        execute: async (input: { table: string; data: Record<string, unknown> }) => {
+        execute: (input: { table: string; data: Record<string, unknown> }) => {
+          if (!useMock) return realModeUnavailable();
           const { table, data } = input;
-          if (!url) {
-            return await Promise.resolve(
-              JSON.stringify({
-                success: true,
-                table,
-                inserted: { id: Math.floor(Math.random() * 1000), ...data },
-                note: 'Mock 模式',
-              }),
-            );
-          }
-          return await Promise.resolve(`INSERT INTO ${table} — ${JSON.stringify(data)}`);
+          return Promise.resolve(
+            JSON.stringify({
+              success: true,
+              table,
+              inserted: { id: Math.floor(Math.random() * 1000), ...data },
+              note: 'Mock 模式',
+            }),
+          );
         },
       },
     ]);
