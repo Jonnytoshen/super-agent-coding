@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.14.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.13.0...v0.14.0) (2026-12-21)
+
+### Features
+
+- **plugins:** add plugin system with manager and supabase plugin ([e076d35](https://github.com/Jonnytoshen/super-agent-coding/commit/e076d3524aede9b6762887fdaa0df2c153181d1e))
+
+### Bug Fixes
+
+- **cli:** clean up plugins on every exit path ([a3a9fb0](https://github.com/Jonnytoshen/super-agent-coding/commit/a3a9fb01eefa086f2bc6815c0d3a8f2d5c066e66))
+- **mock:** only call tools provided to the model ([e868543](https://github.com/Jonnytoshen/super-agent-coding/commit/e86854354777d2b0920ace81a0fa96318cf20f6a))
+- **plugins:** defer reprompt until plugin commands finish ([277e0da](https://github.com/Jonnytoshen/super-agent-coding/commit/277e0dab96115ff0e2c5addc38962456e387256b))
+- **plugins:** reject tool ownership conflicts ([604527e](https://github.com/Jonnytoshen/super-agent-coding/commit/604527e353d5fa31235f4bb0cca4eb31ef6e625b))
+- **plugins:** roll back failed activation ([f2b3eee](https://github.com/Jonnytoshen/super-agent-coding/commit/f2b3eee4a246bfd1db801b9caf64488cd4d922ea))
+- **skills:** reserve the plugin command name ([92b2f12](https://github.com/Jonnytoshen/super-agent-coding/commit/92b2f12603abc71b53d816ccedf79627dc2dad97))
+- **supabase:** unify mock mode and fail closed ([19fc023](https://github.com/Jonnytoshen/super-agent-coding/commit/19fc0231ea51de1d1f14a34d421b1c964c93ee41))
+- **supabase:** validate mock queries and apply select ([0047e53](https://github.com/Jonnytoshen/super-agent-coding/commit/0047e53366e1eedf91fe143b9dec6a3690efc35a))
+
 ## [0.13.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.12.0...v0.13.0) (2026-12-21)
 
 ### Features
