@@ -1,8 +1,18 @@
 /**
- * Mock Model v0.13
+ * Mock Model v0.14
  *
  * 模拟模型实现，主要用于开发和测试。
  * 这个模型不会调用真实的 LLM，而是根据输入 prompt 做一些简单的规则判断，返回模拟的输出。
+ *
+ * **包含以下模拟：**
+ *
+ * - Tool 调用模拟（根据用户输入判断是否调用工具并生成结果）
+ * - Cache 模拟（根据 prompt 前缀判断缓存命中情况）
+ * - Usage 统计模拟（计算输入输出 token 并区分缓存命中）
+ * - Memory 模拟（保存和回忆用户信息）
+ * - RAG 模拟（根据向量库返回相关文档）
+ * - Plugin 模拟（根据用户输入判断是否调用插件并生成结果）
+ * - Response 模拟（根据用户输入生成默认或特定的文本响应）
  */
 import type {
   LanguageModelV4,
@@ -85,8 +95,8 @@ function makeUsage(prompt: LanguageModelV4Prompt, outputChars = 80): LanguageMod
 
 const TEXT_RESPONSES: Record<string, string> = {
   default:
-    '你好！我是 Super Agent v0.13。现在支持 Skills 了。输入 /skill 看看有哪些可用的，或者直接 /code-review 试试。',
-  greeting: '你好！我是 Super Agent v0.13，支持 Skills 切换。试试 /code-review 进入代码审查模式 :)',
+    '你好！我是 Super Agent v0.14。现在支持 Skills 了。输入 /skill 看看有哪些可用的，或者直接 /code-review 试试。',
+  greeting: '你好！我是 Super Agent v0.14，支持 Skills 切换。试试 /code-review 进入代码审查模式 :)',
   memorySaved: '好的，我已经把这条信息存到记忆里了。下次你重新打开对话，我还会记得这件事。',
   memoryRecalled: '让我查一下记忆...',
   lintFinished:
@@ -276,6 +286,44 @@ function detectToolIntent(prompt: LanguageModelV4Prompt): ToolCallIntent | null 
     return { toolName: 'rag_ingest', args: { path } };
   }
 
+  // Plugin tools — supabase (直接调用，不需要 tool_search)
+  if (
+    !hasToolResults(prompt) &&
+    (text.includes('有哪些表') || text.includes('表列表') || text.includes('list table'))
+  ) {
+    return { toolName: 'supabase__list_tables', args: {} };
+  }
+  if (
+    !hasToolResults(prompt) &&
+    (text.includes('查用户') || text.includes('用户数据') || text.includes('query user'))
+  ) {
+    return { toolName: 'supabase__query', args: { table: 'users' } };
+  }
+  if (
+    !hasToolResults(prompt) &&
+    (text.includes('查帖子') || text.includes('文章列表') || text.includes('query post'))
+  ) {
+    return { toolName: 'supabase__query', args: { table: 'posts' } };
+  }
+  if (
+    !hasToolResults(prompt) &&
+    (text.includes('插入') || text.includes('新增') || text.includes('insert'))
+  ) {
+    return {
+      toolName: 'supabase__insert',
+      args: { table: 'users', data: { name: '赵六', email: 'zhao@example.com', role: 'user' } },
+    };
+  }
+  if (
+    !hasToolResults(prompt) &&
+    (text.includes('数据库') ||
+      text.includes('database') ||
+      text.includes('supabase') ||
+      text.includes('sql'))
+  ) {
+    return { toolName: 'supabase__list_tables', args: {} };
+  }
+
   // RAG tool — search intent
   if (
     !hasToolResults(prompt) &&
@@ -416,6 +464,17 @@ function pickTextResponse(prompt: LanguageModelV4Prompt): string {
     }
     if (combined.includes('记忆列表') || combined.includes('条记忆')) {
       return `这是你目前的记忆：\n${combined}`;
+    }
+
+    // Plugin tool responses (supabase)
+    if (combined.includes('tables') && combined.includes('users')) {
+      return `数据库里有这些表：\n${combined}`;
+    }
+    if (combined.includes('"table"') && combined.includes('"rows"')) {
+      return `查询结果如下：\n${combined}`;
+    }
+    if (combined.includes('"success":true') && combined.includes('"inserted"')) {
+      return `数据插入成功：\n${combined}`;
     }
 
     // RAG tool responses
