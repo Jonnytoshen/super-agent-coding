@@ -314,6 +314,7 @@ Mock 模型只识别预设的触发词和少量简单模式；除这些场景外
 - 插件实现 `PluginDefinition`（`name`、`version`、`description`、可选 `config`，以及 `activate(api)` / 可选 `destroy()`），在 `src/index.ts` 的 `availablePlugins` 中登记后即可通过 `/plugin load <name>` 加载
 - 插件只能通过 `PluginApi` 与宿主交互：`registerTools()` 注册工具、`getConfig()` 读取配置、`log()` 输出日志；需要更多能力时扩展 `PluginApi` 即可，无需改动插件接入方式
 - 命名空间：插件工具注册时会加上 `<插件名>__` 前缀（如 `supabase__query`），描述前缀为 `[Plugin:<name>]`，避免与内置工具冲突
+- 插件名与工具名仅支持小写字母、数字和单下划线，不能以数字或下划线开头或结尾，也不能连续使用下划线；与已有工具重名时插件加载会失败并回滚
 - 配置中形如 `${ENV_VAR}` 的值会在加载时解析为对应环境变量，未设置时为空字符串
 - 生命周期：CLI 启动时自动加载全部已登记插件（单个插件失败不影响其他）；`/plugin unload <name>` 会调用 `destroy()` 并移除其工具；退出 CLI 时统一卸载所有插件
 - 内置 Supabase 插件提供 `list_tables`、`query`（只读、可并发）与 `insert`（写入、串行）三个工具；未配置 `SUPABASE_URL` / `SUPABASE_KEY` 时返回 Mock 数据，当前真实模式仅为占位实现，不会真正访问 Supabase API

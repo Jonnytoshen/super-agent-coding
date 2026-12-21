@@ -43,6 +43,13 @@ export class ToolRegistry {
   private discoveredTools = new Set<string>(); // 追踪已发现的工具，避免重复注册
 
   register(...tools: ToolDefinition[]): void {
+    const names = new Set<string>();
+    for (const tool of tools) {
+      if (this.tools.has(tool.name) || names.has(tool.name)) {
+        throw new Error(`工具 "${tool.name}" 已存在，无法重复注册`);
+      }
+      names.add(tool.name);
+    }
     for (const tool of tools) {
       this.tools.set(tool.name, tool);
     }
