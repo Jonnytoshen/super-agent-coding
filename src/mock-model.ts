@@ -110,6 +110,28 @@ interface ToolCallIntent {
   args: Record<string, unknown>;
 }
 
+function getAvailableToolNames(
+  tools: ReadonlyArray<{ type: string; name: string }> | undefined,
+): Set<string> {
+  return new Set((tools ?? []).filter((tool) => tool.type === 'function').map((tool) => tool.name));
+}
+
+function pickAvailableIntent(
+  intent: ToolCallIntent | null,
+  availableTools: Set<string>,
+): ToolCallIntent | null {
+  return intent && availableTools.has(intent.toolName) ? intent : null;
+}
+
+function pickAvailableIntents(
+  intents: ToolCallIntent[] | null,
+  availableTools: Set<string>,
+): ToolCallIntent[] | null {
+  if (!intents) return null;
+  const available = intents.filter((intent) => availableTools.has(intent.toolName));
+  return available.length > 0 ? available : null;
+}
+
 function extractUserText(prompt: LanguageModelV4Prompt): string {
   const userMsgs = prompt.filter((m) => m.role === 'user');
   const last = userMsgs[userMsgs.length - 1];
@@ -575,7 +597,8 @@ export function createMockModel(): LanguageModelV4 {
       return Promise.resolve({});
     },
 
-    doGenerate: async ({ prompt }) => {
+    doGenerate: async ({ prompt, tools }) => {
+      const availableTools = getAvailableToolNames(tools);
       // Detect compression request (called via generateText with compress system prompt)
       const allText = stringifyMessages(prompt);
 
@@ -605,7 +628,7 @@ export function createMockModel(): LanguageModelV4 {
         });
       }
 
-      const parallelIntents = detectParallelIntent(text);
+      const parallelIntents = pickAvailableIntents(detectParallelIntent(text), availableTools);
       if (parallelIntents && !hasToolResults(prompt)) {
         return await Promise.resolve({
           content: parallelIntents.map((intent) => ({
@@ -620,7 +643,7 @@ export function createMockModel(): LanguageModelV4 {
         });
       }
 
-      const intent = detectToolIntent(prompt);
+      const intent = pickAvailableIntent(detectToolIntent(prompt), availableTools);
       if (intent) {
         return await Promise.resolve({
           content: [
@@ -644,7 +667,8 @@ export function createMockModel(): LanguageModelV4 {
         warnings: [],
       });
     },
-    doStream: async ({ prompt }) => {
+    doStream: async ({ prompt, tools }) => {
+      const availableTools = getAvailableToolNames(tools);
       const text = extractUserText(prompt);
 
       if (text.includes('测试重试') || text.includes('test retry')) {
@@ -673,12 +697,12 @@ export function createMockModel(): LanguageModelV4 {
         return { stream: createDelayedStream(chunks, 30) };
       }
 
-      const parallelIntents = detectParallelIntent(text);
+      const parallelIntents = pickAvailableIntents(detectParallelIntent(text), availableTools);
       if (parallelIntents && !hasToolResults(prompt)) {
         return { stream: createDelayedStream(makeToolCallChunks(parallelIntents, prompt), 15) };
       }
 
-      const intent = detectToolIntent(prompt);
+      const intent = pickAvailableIntent(detectToolIntent(prompt), availableTools);
       if (intent) {
         return { stream: createDelayedStream(makeToolCallChunks([intent], prompt), 20) };
       }
