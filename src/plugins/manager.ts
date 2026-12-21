@@ -4,7 +4,18 @@ import type { PluginDefinition, PluginConfig, PluginApi } from './types';
 interface LoadedPlugin {
   definition: PluginDefinition;
   tools: string[];
+  ownedTools: Map<string, ToolDefinition>;
   revoke: () => void;
+}
+
+const PLUGIN_IDENTIFIER = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
+function assertValidIdentifier(value: string, label: string): void {
+  if (!PLUGIN_IDENTIFIER.test(value)) {
+    throw new Error(
+      `${label} "${value}" 不合法：仅允许小写字母、数字和单下划线，不能以数字或下划线开头或结尾，也不能连续使用下划线`,
+    );
+  }
 }
 
 /**
@@ -30,13 +41,14 @@ export class PluginManager {
     if (this.plugins.has(definition.name)) {
       throw new Error(`插件 "${definition.name}" 已加载`);
     }
+    assertValidIdentifier(definition.name, '插件名');
 
     const resolvedConfig = this.resolveEnvVars({
       ...definition.config,
       ...config,
     });
 
-    const registeredTools: string[] = [];
+    const registeredTools: ToolDefinition[] = [];
     let active = true;
 
     const api: PluginApi = {
@@ -44,15 +56,25 @@ export class PluginManager {
         if (!active) {
           throw new Error(`插件 "${definition.name}" 已停用，不能再注册工具`);
         }
+        const pending: ToolDefinition[] = [];
+        const batchNames = new Set<string>();
         for (const tool of tools) {
+          assertValidIdentifier(tool.name, '工具名');
           const prefixedName = `${definition.name}__${tool.name}`;
+          if (batchNames.has(prefixedName) || this.registry.get(prefixedName)) {
+            throw new Error(`工具 "${prefixedName}" 已存在，无法注册`);
+          }
+          batchNames.add(prefixedName);
           const prefixedTool: ToolDefinition = {
             ...tool,
             name: prefixedName,
             description: `[Plugin:${definition.name}] ${tool.description}`,
           };
+          pending.push(prefixedTool);
+        }
+        for (const prefixedTool of pending) {
           this.registry.register(prefixedTool);
-          registeredTools.push(prefixedName);
+          registeredTools.push(prefixedTool);
         }
       },
       getConfig: () => resolvedConfig,
@@ -68,21 +90,23 @@ export class PluginManager {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`  [plugin:${definition.name}] 激活失败: ${msg}`);
       await this.destroyPlugin(definition);
-      for (const toolName of registeredTools) {
-        this.registry.unregister(toolName);
+      for (const tool of registeredTools) {
+        this.unregisterIfOwned(tool);
       }
       throw err;
     }
 
+    const toolNames = registeredTools.map((tool) => tool.name);
     this.plugins.set(definition.name, {
       definition,
-      tools: registeredTools,
+      tools: toolNames,
+      ownedTools: new Map(registeredTools.map((tool) => [tool.name, tool])),
       revoke: () => {
         active = false;
       },
     });
 
-    return registeredTools;
+    return toolNames;
   }
 
   async unload(name: string): Promise<boolean> {
@@ -92,12 +116,17 @@ export class PluginManager {
     plugin.revoke();
     await this.destroyPlugin(plugin.definition);
 
-    for (const toolName of plugin.tools) {
-      this.registry.unregister(toolName);
+    for (const tool of plugin.ownedTools.values()) {
+      this.unregisterIfOwned(tool);
     }
 
     this.plugins.delete(name);
     return true;
+  }
+
+  private unregisterIfOwned(tool: ToolDefinition): boolean {
+    if (this.registry.get(tool.name) !== tool) return false;
+    return this.registry.unregister(tool.name);
   }
 
   private async destroyPlugin(definition: PluginDefinition): Promise<void> {
