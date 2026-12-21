@@ -40,6 +40,8 @@ import { createRagTools } from './tools/Rag';
 import { ragCommands } from './commands/rag';
 import { SkillLoader } from './skills/loader';
 import { createSkillCommands } from './commands/skill';
+import { type PluginDefinition, PluginManager, supabasePlugin } from './plugins';
+import { createPluginCommands } from './commands/plugin';
 
 // 创建 OpenAI 实例
 const deepseek = createOpenAI({
@@ -76,6 +78,10 @@ registry.register(...createRagTools(vectorStore, embedFn));
 const skillLoader = new SkillLoader('.');
 const loadedSkills = skillLoader.load();
 const activeSkills = new Set<string>();
+
+// ---- Init PluginManager and available plugins ----
+const pluginManager = new PluginManager(registry);
+const availablePlugins = new Map<string, PluginDefinition>([['supabase', supabasePlugin]]);
 
 async function connectMCP() {
   let canSpawn = true;
@@ -148,10 +154,22 @@ const dispatch = createDispatcher([
   ...dreamCommands,
   ...ragCommands,
   ...createSkillCommands(skillLoader, activeSkills),
+  ...createPluginCommands(pluginManager, availablePlugins),
 ]);
 
 async function main() {
   await connectMCP();
+
+  // 启动时自动加载插件
+  console.log('  加载插件...');
+  for (const [name, def] of availablePlugins) {
+    try {
+      const tools = await pluginManager.load(def);
+      console.log(`  ✓ ${name} — ${tools.length} 个工具`);
+    } catch {
+      console.log(`  ✗ ${name} — 加载失败`);
+    }
+  }
 
   printTools();
 
@@ -211,6 +229,8 @@ async function main() {
       // 退出条件。如果用户输入 "/exit" 或者直接按回车，则退出程序。
       if (!trimmed || trimmed === '/exit' || trimmed === 'exit') {
         console.log('Bye!');
+        // 启动时自动加载已注册的插件，退出时调用 `unloadAll` 做 Graceful Shutdown：
+        await pluginManager.unloadAll();
         await registry.closeAllMCP();
         vectorStore.close?.();
         rl.close();
@@ -260,25 +280,37 @@ async function main() {
 
   console.log(`Super Agent v${VERSION}`);
   console.log('快捷命令：');
-  console.log('  /context             — 终端里看 context 占用矩阵（参考 Claude Code）');
-  console.log('  /usage               — 累计 token 用量、cache 命中率、节省金额');
-  console.log('  /compact             — 立即执行 microcompact 与 LLM 摘要压缩');
-  console.log('  /cache off           — 关闭 cache 模拟，对比开 vs 关的成本差');
-  console.log('  /cache on            — 重新开启 cache 模拟');
-  console.log('  /memory              — 查看所有记忆');
-  console.log('  /memory search       — 搜索记忆');
-  console.log('  /memory lint         — 扫描记忆库');
-  console.log('  /dream               — 记忆整理（lint → 清理 → 合并 → 报告）');
-  console.log('  /rag                 — 查看知识库状态');
-  console.log('  /rag ingest <path>   — 导入文档到知识库');
-  console.log('  /skill               — 查看所有可用的 skill');
-  console.log('  /skill list          — 列出所有可用的 skill');
-  console.log('  /skill load <name>   — 加载指定的 skill');
-  console.log('  /skill unload <name> — 卸载指定的 skill');
-  console.log('  /<skill-name>        — 调用指定的 skill');
-  console.log('  /status              — 当前消息数和 token 估算');
-  console.log('  /exit                — 退出程序');
+  console.log('  /context                 — 终端里看 context 占用矩阵（参考 Claude Code）');
+  console.log('  /usage                   — 累计 token 用量、cache 命中率、节省金额');
+  console.log('  /compact                 — 立即执行 microcompact 与 LLM 摘要压缩');
+  console.log('  /cache off               — 关闭 cache 模拟，对比开 vs 关的成本差');
+  console.log('  /cache on                — 重新开启 cache 模拟');
+  console.log('  /memory                  — 查看所有记忆');
+  console.log('  /memory search           — 搜索记忆');
+  console.log('  /memory lint             — 扫描记忆库');
+  console.log('  /dream                   — 记忆整理（lint → 清理 → 合并 → 报告）');
+  console.log('  /rag                     — 查看知识库状态');
+  console.log('  /rag ingest <path>       — 导入文档到知识库');
+  console.log('  /skill                   — 查看所有可用的 skill');
+  console.log('  /skill list              — 列出所有可用的 skill');
+  console.log('  /skill load <name>       — 加载指定的 skill');
+  console.log('  /skill unload <name>     — 卸载指定的 skill');
+  console.log('  /<skill-name>            — 调用指定的 skill');
+  console.log('  /plugin                  — 查看插件状态');
+  console.log('  /plugin load <name>      — 加载插件');
+  console.log('  /plugin unload <name>    — 卸载插件');
+  console.log('  /status                  — 当前消息数和 token 估算');
+  console.log('  /exit                    — 退出程序');
   console.log('');
+
+  const pluginList = pluginManager.list();
+  if (pluginList.length > 0) {
+    console.log(`  已加载 ${pluginList.length} 个插件：`);
+    for (const p of pluginList) {
+      console.log(`    ${p.name} — ${p.tools.join(', ')}`);
+    }
+    console.log('');
+  }
 
   if (loadedSkills.length > 0) {
     console.log(`  发现 ${loadedSkills.length} 个 skill：`);

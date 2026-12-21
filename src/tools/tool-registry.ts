@@ -48,6 +48,16 @@ export class ToolRegistry {
     }
   }
 
+  /**
+   * 注销工具
+   * @param name 工具名
+   * @returns 是否成功删除
+   */
+  unregister(name: string): boolean {
+    this.discoveredTools.delete(name);
+    return this.tools.delete(name);
+  }
+
   get(name: string): ToolDefinition | undefined {
     return this.tools.get(name);
   }
