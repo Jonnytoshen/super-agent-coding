@@ -4,6 +4,7 @@ import type { PluginDefinition, PluginConfig, PluginApi } from './types';
 interface LoadedPlugin {
   definition: PluginDefinition;
   tools: string[];
+  revoke: () => void;
 }
 
 /**
@@ -36,9 +37,13 @@ export class PluginManager {
     });
 
     const registeredTools: string[] = [];
+    let active = true;
 
     const api: PluginApi = {
       registerTools: (tools: ToolDefinition[]) => {
+        if (!active) {
+          throw new Error(`插件 "${definition.name}" 已停用，不能再注册工具`);
+        }
         for (const tool of tools) {
           const prefixedName = `${definition.name}__${tool.name}`;
           const prefixedTool: ToolDefinition = {
@@ -59,14 +64,22 @@ export class PluginManager {
     try {
       await definition.activate(api);
     } catch (err) {
+      active = false;
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`  [plugin:${definition.name}] 激活失败: ${msg}`);
+      await this.destroyPlugin(definition);
+      for (const toolName of registeredTools) {
+        this.registry.unregister(toolName);
+      }
       throw err;
     }
 
     this.plugins.set(definition.name, {
       definition,
       tools: registeredTools,
+      revoke: () => {
+        active = false;
+      },
     });
 
     return registeredTools;
@@ -76,14 +89,8 @@ export class PluginManager {
     const plugin = this.plugins.get(name);
     if (!plugin) return false;
 
-    if (plugin.definition.destroy) {
-      try {
-        await plugin.definition.destroy();
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error(`  [plugin:${name}] destroy 出错: ${msg}`);
-      }
-    }
+    plugin.revoke();
+    await this.destroyPlugin(plugin.definition);
 
     for (const toolName of plugin.tools) {
       this.registry.unregister(toolName);
@@ -91,6 +98,16 @@ export class PluginManager {
 
     this.plugins.delete(name);
     return true;
+  }
+
+  private async destroyPlugin(definition: PluginDefinition): Promise<void> {
+    if (!definition.destroy) return;
+    try {
+      await definition.destroy();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`  [plugin:${definition.name}] destroy 出错: ${msg}`);
+    }
   }
 
   async unloadAll(): Promise<void> {
