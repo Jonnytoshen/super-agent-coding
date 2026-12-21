@@ -19,7 +19,7 @@ function assertValidIdentifier(value: string, label: string): void {
 }
 
 /**
- * PluginManager 管理 Plugin 的加载/卸载、给每个 Plugin 构造隔离的 PluginApi、处理工具名冲突、保证
+ * PluginManager 管理 Plugin 的加载/卸载、给每个 Plugin 构造受控生命周期的 PluginApi、处理工具名冲突、保证
  * 一个 Plugin 挂掉了不影响其它 Plugin。
  *
  * **设计决策：**
