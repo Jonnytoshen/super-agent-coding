@@ -69,17 +69,20 @@ describe('skill commands', () => {
   });
 
   it('does not let a skill shadow a built-in command', () => {
-    const cache: SkillDefinition = { ...demo, name: 'cache' };
-    const loader = {
-      list: () => [cache],
-      get: (name: string) => (name === 'cache' ? cache : undefined),
-    } as unknown as SkillLoader;
-    const active = new Set<string>();
-    const warn = console.warn;
-    console.warn = () => {};
-    const dispatch = createDispatcher(createSkillCommands(loader, active));
-    console.warn = warn;
-    assert.equal(dispatch('/cache', {} as CommandContext), false);
-    assert.equal(active.size, 0);
+    for (const name of ['cache', 'plugin']) {
+      const shadowingSkill: SkillDefinition = { ...demo, name };
+      const loader = {
+        list: () => [shadowingSkill],
+        get: (skillName: string) => (skillName === name ? shadowingSkill : undefined),
+      } as unknown as SkillLoader;
+      const active = new Set<string>();
+      const warn = console.warn;
+      console.warn = () => {};
+      const dispatch = createDispatcher(createSkillCommands(loader, active));
+      console.warn = warn;
+      assert.equal(dispatch(`/${name}`, {} as CommandContext), false);
+      assert.equal(dispatch(`/${name} load demo`, {} as CommandContext), false);
+      assert.equal(active.size, 0);
+    }
   });
 });

@@ -24,6 +24,7 @@ const BUILTIN_COMMANDS = new Set([
   'memory',
   'rag',
   'skill',
+  'plugin',
   'exit',
 ]);
 
