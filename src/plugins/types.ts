@@ -5,9 +5,9 @@ export interface PluginConfig {
 }
 
 /**
- * PluginApi 是插件与宿主应用交互的唯一入口——Plugin 不直接操作 Agent 内部，而是通过一个受控的 API来交互。
- * Plugin 能做什么、不能做什么，全由这一个 API 层决定。未来想给 Plugin 更多能力（比如注册 Channel、订阅事件），
- * 往 PluginApi 上加方法就行，不用改 Plugin 的接入方式。
+ * PluginApi 是插件与宿主应用交互的约定入口，由宿主统一管理工具注册、配置读取和日志输出。
+ * 注意：插件是受信任的进程内代码，这个 TypeScript 接口不是安全沙箱，不能阻止插件访问 Node.js 或宿主模块。
+ * 若未来加载第三方插件，需要另行提供进程/沙箱隔离与权限控制。
  */
 export interface PluginApi {
   registerTools(tools: ToolDefinition[]): void;

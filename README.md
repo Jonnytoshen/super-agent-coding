@@ -12,7 +12,7 @@ Step-by-step hands-on training in AI agent development.
 - 跨会话记忆：Markdown 记忆文件、`memory` 工具与 `/memory` / `/dream` 命令，支持 BM25 搜索与 lint 体检
 - 检索增强生成（RAG）：文档分块与 Embedding、向量 + 关键词混合检索、内存 / SQLite 知识库
 - Skills：从 `.skills/` 目录渐进式加载技能，按需激活并注入 System Prompt
-- Plugins：通过受控的 `PluginApi` 动态加载 / 卸载插件，插件工具以 `<插件名>__<工具名>` 命名空间注册到 ToolRegistry
+- Plugins：通过 `PluginApi` 约定动态加载 / 卸载插件，插件工具以 `<插件名>__<工具名>` 命名空间注册到 ToolRegistry
 - GitHub MCP 动态工具注册与 `tool_search` 延迟加载
 
 默认使用 DeepSeek 模型；未配置 `DEEPSEEK_API_KEY` 时自动回退到本地 Mock 模型，便于离线演练。
@@ -312,7 +312,7 @@ Mock 模型只识别预设的触发词和少量简单模式；除这些场景外
 ## Plugins 插件系统
 
 - 插件实现 `PluginDefinition`（`name`、`version`、`description`、可选 `config`，以及 `activate(api)` / 可选 `destroy()`），在 `src/index.ts` 的 `availablePlugins` 中登记后即可通过 `/plugin load <name>` 加载
-- 插件只能通过 `PluginApi` 与宿主交互：`registerTools()` 注册工具、`getConfig()` 读取配置、`log()` 输出日志；需要更多能力时扩展 `PluginApi` 即可，无需改动插件接入方式
+- 插件通过 `PluginApi` 与宿主交互：`registerTools()` 注册工具、`getConfig()` 读取配置、`log()` 输出日志；需要更多能力时扩展 `PluginApi` 即可。当前插件是在 `src/index.ts` 中静态登记的受信任进程内代码，`PluginApi` 只是约定入口而非安全沙箱；不支持加载不受信任的第三方代码
 - 命名空间：插件工具注册时会加上 `<插件名>__` 前缀（如 `supabase__query`），描述前缀为 `[Plugin:<name>]`，避免与内置工具冲突
 - 插件名与工具名仅支持小写字母、数字和单下划线，不能以数字或下划线开头或结尾，也不能连续使用下划线；与已有工具重名时插件加载会失败并回滚
 - 配置中形如 `${ENV_VAR}` 的值会在加载时解析为对应环境变量，未设置时为空字符串
