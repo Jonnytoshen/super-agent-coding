@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.13.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.12.0...v0.13.0) (2026-12-21)
+
+### Features
+
+- **skills:** add skill loader, /skill commands and prompt injection ([ae3eb06](https://github.com/Jonnytoshen/super-agent-coding/commit/ae3eb0688927b5585f2db2326b0515b70f23e1ed))
+
+### Bug Fixes
+
+- **skills:** disable js front matter engine in gray-matter ([ad5e052](https://github.com/Jonnytoshen/super-agent-coding/commit/ad5e0525cc2c68f7d90b99f8682955ca8bbaa908))
+- **skills:** do not let a skill shadow built-in commands in /<skill-name> ([09b8116](https://github.com/Jonnytoshen/super-agent-coding/commit/09b81166d210d69d0846ecc2e1a24df534c47f8a))
+- **skills:** expose the skill directory so reference files can be read ([c47528f](https://github.com/Jonnytoshen/super-agent-coding/commit/c47528f133337fa94474ff03edc13cfe9a5ee6c6))
+- **skills:** flatten and cap skill text injected into the prompt ([f2f0ba0](https://github.com/Jonnytoshen/super-agent-coding/commit/f2f0ba0ab987d98e96e6f0ab2843a2b62d7afe6a))
+- **skills:** follow symlinked skill directories ([122d4e2](https://github.com/Jonnytoshen/super-agent-coding/commit/122d4e20d20d151bcb3f074089973e5cb97ac9de))
+- **skills:** keep the full skill directory path in the prompt ([40e6418](https://github.com/Jonnytoshen/super-agent-coding/commit/40e6418a41474e88efe6c7ed0fae94aab45981d9))
+- **skills:** persist completed messages when a skill run fails midway ([7a43f6c](https://github.com/Jonnytoshen/super-agent-coding/commit/7a43f6c6e3c1b460073e3608920eae0444607d44))
+- **skills:** preserve whitespace in /<skill-name> arguments ([a374557](https://github.com/Jonnytoshen/super-agent-coding/commit/a374557e941069f1f39cb73403911b78e284f3f1))
+- **skills:** re-prompt the REPL after a failed skill run ([3539db9](https://github.com/Jonnytoshen/super-agent-coding/commit/3539db92d1931ac0d552de3db1920f60d6f6dcf0))
+- **skills:** report the injected skills section in /context ([3d7a5f6](https://github.com/Jonnytoshen/super-agent-coding/commit/3d7a5f67320dca38bf0c60d2174043210782eefb))
+- **skills:** run /<skill-name> through the shared turn runner with context safeguards ([01c4061](https://github.com/Jonnytoshen/super-agent-coding/commit/01c40613753d472d47ce2388224cfc49ee4b382a))
+- **skills:** show usage for /skill load and /skill unload without a name ([6f06441](https://github.com/Jonnytoshen/super-agent-coding/commit/6f06441ffe4bcd9e8ffe7a0d183ee5931ab76874))
+- **skills:** skip a skill that fails to parse instead of crashing startup ([1cd1d18](https://github.com/Jonnytoshen/super-agent-coding/commit/1cd1d182d9f7d6841d3f4ee605a76dcf394b2365))
+- **skills:** stop sending skill content twice on /<skill-name> ([c3d1688](https://github.com/Jonnytoshen/super-agent-coding/commit/c3d16889cf59538f11fc104b4e7322be8c8a6195))
+- **skills:** validate front matter fields and skip invalid skills ([ba61bab](https://github.com/Jonnytoshen/super-agent-coding/commit/ba61bab3190074e974dc19da724b1292509df06a))
+- **skills:** warn when a skill name shadows a built-in command ([bcd7e03](https://github.com/Jonnytoshen/super-agent-coding/commit/bcd7e03ffc009f254082e081471c18bab008bf49))
+
 ## [0.12.0](https://github.com/Jonnytoshen/super-agent-coding/compare/v0.11.0...v0.12.0) (2026-12-18)
 
 ### Features
